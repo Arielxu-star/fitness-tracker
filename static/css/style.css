@@ -512,6 +512,180 @@ body {
     border-bottom: none;
 }
 
+/* 代谢概览 */
+.metabolism-card,
+.forecast-card {
+    background: var(--bg-card);
+    border-radius: var(--radius);
+    padding: 20px;
+    box-shadow: var(--shadow);
+    margin-bottom: 16px;
+}
+
+.metabolism-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+    margin-top: 12px;
+}
+
+.metabolism-item {
+    background: var(--bg-soft);
+    border-radius: var(--radius-sm);
+    padding: 14px;
+    text-align: center;
+    border: 1px solid transparent;
+}
+
+.metabolism-item.highlight {
+    background: linear-gradient(135deg, #fdf2f6, #fff0f5);
+    border-color: var(--primary-light);
+}
+
+.metabolism-label {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+}
+
+.metabolism-value {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: var(--text);
+    line-height: 1.2;
+}
+
+.metabolism-item.highlight .metabolism-value {
+    color: var(--primary-dark);
+}
+
+.metabolism-value small {
+    font-size: 0.72rem;
+    font-weight: 400;
+    color: var(--text-muted);
+    margin-left: 2px;
+}
+
+.metabolism-desc {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    margin-top: 6px;
+    line-height: 1.4;
+}
+
+/* 减脂路线图 */
+.forecast-summary {
+    margin-top: 12px;
+}
+
+.forecast-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
+.forecast-item {
+    flex: 1;
+    min-width: 140px;
+    text-align: center;
+    padding: 12px;
+    background: var(--bg-soft);
+    border-radius: var(--radius-sm);
+}
+
+.forecast-item:last-child {
+    background: linear-gradient(135deg, #fdf2f6, #fff0f5);
+}
+
+.forecast-label {
+    display: block;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    margin-bottom: 4px;
+}
+
+.forecast-value {
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.forecast-item:last-child .forecast-value {
+    color: var(--primary-dark);
+}
+
+.forecast-arrow {
+    font-size: 1.5rem;
+    color: var(--primary);
+    font-weight: 700;
+}
+
+.forecast-meta {
+    display: flex;
+    justify-content: center;
+    gap: 18px;
+    flex-wrap: wrap;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px dashed var(--border);
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+}
+
+.forecast-meta strong {
+    color: var(--primary-dark);
+}
+
+/* 里程碑 */
+.milestone-list {
+    margin-top: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.milestone-item {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 14px;
+    background: var(--bg-soft);
+    border-radius: var(--radius-sm);
+    border-left: 3px solid var(--primary-light);
+}
+
+.milestone-pct {
+    flex-shrink: 0;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    background: var(--primary);
+    color: #fff;
+    font-weight: 700;
+    font-size: 0.85rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.milestone-item:last-child .milestone-pct {
+    background: var(--primary-dark);
+}
+
+.milestone-weight {
+    font-weight: 600;
+    font-size: 0.95rem;
+    color: var(--text);
+}
+
+.milestone-note {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    margin-top: 2px;
+}
+
 /* ===== Tab 头部 ===== */
 .tab-header {
     display: flex;

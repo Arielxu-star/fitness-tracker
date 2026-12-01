@@ -73,22 +73,124 @@ def get_phase_info(target_date, profile):
 # 热量目标计算
 # ============================================================
 PHASE_CALORIE_ADJUSTMENT = {
-    "menstrual": 0,       # 维持
-    "follicular": -350,   # 减脂赤字
-    "ovulation": -350,    # 减脂赤字
-    "luteal": -150,       # 轻微赤字
+    "menstrual": -100,    # 经期小幅缺口（不宜过严）
+    "follicular": -350,   # 减脂黄金期
+    "ovulation": -350,    # 减脂黄金期
+    "luteal": -150,       # 经前轻微赤字
+    "unknown": -250,      # 未记录经期时的默认缺口
 }
 
 
+def calc_bmr(profile):
+    """基础代谢率（Mifflin-St Jeor 公式）
+
+    基于用户登记的身高/体重/年龄/性别计算，比手填的 TDEE 更准确。
+    """
+    weight = profile.get("weight_kg") or 52
+    height = profile.get("height_cm") or 163
+    age = profile.get("age") or 25
+    gender = profile.get("gender") or "female"
+
+    if gender == "male":
+        bmr = 10 * weight + 6.25 * height - 5 * age + 5
+    else:
+        bmr = 10 * weight + 6.25 * height - 5 * age - 161
+    return round(bmr)
+
+
+def calc_tdee(profile):
+    """每日总消耗 TDEE = 基础代谢 × 活动系数"""
+    bmr = calc_bmr(profile)
+    activity = profile.get("activity_level") or 1.4
+    return round(bmr * activity)
+
+
 def calc_calorie_target(profile, phase):
-    """计算当日热量目标"""
-    tdee = profile.get("tdee", 1800) or 1800
+    """计算当日热量目标（基于个人信息推算的 TDEE 减去阶段热量缺口）"""
+    tdee = calc_tdee(profile)
     adj = PHASE_CALORIE_ADJUSTMENT.get(phase, -250)
     target = tdee + adj
     # 安全下限
     if target < 1300:
         target = 1300
     return round(target)
+
+
+def calc_metabolism(profile, phase="follicular"):
+    """代谢概览：基础代谢 / 每日总消耗 / 目标代谢 / 热量缺口"""
+    bmr = calc_bmr(profile)
+    tdee = calc_tdee(profile)
+    target = calc_calorie_target(profile, phase)
+    return {
+        "bmr": bmr,                       # 基础代谢
+        "tdee": tdee,                     # 每日总消耗
+        "target_calories": target,        # 目标代谢（建议摄入）
+        "deficit": tdee - target,         # 每日热量缺口
+        "activity_level": profile.get("activity_level") or 1.4,
+    }
+
+
+def calc_forecast(profile, deficit=None):
+    """减脂预计时间与里程碑规划
+
+    假设瘦体重不变，按目标体脂率反推目标体重；
+    以各阶段平均热量缺口估算周期（1 kg 脂肪 ≈ 7700 kcal）。
+    """
+    weight = profile.get("weight_kg") or 52
+    body_fat = profile.get("body_fat_pct") or 0
+    target_bf = profile.get("target_body_fat_pct") or body_fat
+
+    if not body_fat or target_bf >= body_fat:
+        return None
+
+    # 平均每日热量缺口：取四个阶段的均值（未显式传入时）
+    if deficit is None:
+        adjs = [abs(v) for v in PHASE_CALORIE_ADJUSTMENT.values()]
+        deficit = round(sum(adjs) / len(adjs))
+
+    fat_mass = round(weight * body_fat / 100, 2)
+    lean_mass = round(weight - fat_mass, 2)
+    target_weight = round(lean_mass / (1 - target_bf / 100), 1)
+    fat_to_lose = round(weight - target_weight, 1)
+
+    weekly_deficit = deficit * 7
+    if weekly_deficit <= 0:
+        return None
+
+    weekly_rate = round(weekly_deficit / 7700, 2)
+    weeks = max(1, round(fat_to_lose * 7700 / weekly_deficit))
+    days = weeks * 7
+    end_date = (date.today() + timedelta(days=days)).isoformat()
+
+    # 里程碑：25% / 50% / 75% / 100%
+    milestones = []
+    for pct in (25, 50, 75, 100):
+        lost = round(fat_to_lose * pct / 100, 2)
+        fat_now = round(fat_mass - lost, 2)
+        weight_now = round(lean_mass + fat_now, 1)
+        bf_now = round(fat_now / weight_now * 100, 1)
+        milestones.append({
+            "pct": pct,
+            "weight_kg": weight_now,
+            "body_fat_pct": bf_now,
+            "fat_lost_kg": lost,
+            "week": max(1, round(weeks * pct / 100)),
+        })
+
+    return {
+        "current_weight_kg": weight,
+        "current_body_fat_pct": body_fat,
+        "target_weight_kg": target_weight,
+        "target_body_fat_pct": target_bf,
+        "fat_to_lose_kg": fat_to_lose,
+        "lean_mass_kg": lean_mass,
+        "daily_deficit": deficit,
+        "weekly_rate_kg": weekly_rate,
+        "estimated_weeks": weeks,
+        "estimated_days": days,
+        "estimated_end_date": end_date,
+        "milestones": milestones,
+    }
 
 
 def calc_macro_target(profile, phase, calorie_target):
@@ -424,6 +526,8 @@ def generate_daily_plan(target_date=None, user_id=1):
         "date": target_date.isoformat(),
         "profile": profile,
         "phase": phase_info,
+        "metabolism": calc_metabolism(profile, phase_info["phase"]),
+        "forecast": calc_forecast(profile),
         "diet": diet,
         "exercise": exercise,
         "feedback_adjustments": feedback_adj,

@@ -22,7 +22,8 @@ from database import (
     get_love_calendar, save_love_calendar,
     get_map_markers, add_map_marker, delete_map_marker
 )
-from recommender import generate_daily_plan, get_phase_info, PHASE_NAMES
+from recommender import (generate_daily_plan, get_phase_info, PHASE_NAMES,
+                         calc_bmr, calc_tdee, calc_metabolism)
 from vision_recognition import get_recognizer, load_config as load_vision_config, save_config as save_vision_config
 from preference_engine import get_engine as get_preference_engine
 
@@ -216,7 +217,14 @@ def get_profile_api():
     p = get_profile()
     if not p:
         return json_response({"error": "未找到档案"}, 404)
-    return json_response({"success": True, "data": p})
+    # 追加由个人信息推算的代谢数据（基础代谢 / 每日总消耗 / 目标代谢）
+    data = dict(p)
+    data["bmr"] = calc_bmr(p)
+    data["tdee_computed"] = calc_tdee(p)
+    metabolism = calc_metabolism(p)
+    data["target_calories"] = metabolism["target_calories"]
+    data["deficit"] = metabolism["deficit"]
+    return json_response({"success": True, "data": data})
 
 
 @app.route("/api/profile", methods=["PUT"])

@@ -262,6 +262,69 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 // ============================================================
+// 代谢概览 & 减脂路线图
+// ============================================================
+function renderMetabolism(m) {
+    const grid = document.getElementById('metabolismGrid');
+    if (!m) {
+        grid.innerHTML = '<div class="empty-state">请先在「我的档案」完善身高体重信息</div>';
+        return;
+    }
+    const items = [
+        { label: '基础代谢 BMR', value: m.bmr, desc: '静息状态维持生命的最低消耗' },
+        { label: '每日总消耗 TDEE', value: m.tdee, desc: 'BMR × 活动系数 ' + m.activity_level },
+        { label: '目标代谢（建议摄入）', value: m.target_calories, desc: '今日饮食热量目标', highlight: true },
+        { label: '每日热量缺口', value: m.deficit, desc: 'TDEE − 目标摄入', highlight: true },
+    ];
+    grid.innerHTML = items.map(it => `
+        <div class="metabolism-item${it.highlight ? ' highlight' : ''}">
+            <div class="metabolism-label">${it.label}</div>
+            <div class="metabolism-value">${it.value}<small> kcal</small></div>
+            <div class="metabolism-desc">${it.desc}</div>
+        </div>
+    `).join('');
+}
+
+function renderForecast(f) {
+    const card = document.getElementById('forecastCard');
+    if (!f) {
+        card.style.display = 'none';
+        return;
+    }
+    card.style.display = '';
+
+    document.getElementById('forecastSummary').innerHTML = `
+        <div class="forecast-row">
+            <div class="forecast-item">
+                <span class="forecast-label">当前</span>
+                <span class="forecast-value">${f.current_weight_kg} kg · 体脂 ${f.current_body_fat_pct}%</span>
+            </div>
+            <div class="forecast-arrow">→</div>
+            <div class="forecast-item">
+                <span class="forecast-label">目标</span>
+                <span class="forecast-value">${f.target_weight_kg} kg · 体脂 ${f.target_body_fat_pct}%</span>
+            </div>
+        </div>
+        <div class="forecast-meta">
+            <span>🔥 需减脂肪 <strong>${f.fat_to_lose_kg} kg</strong></span>
+            <span>⏱️ 预计 <strong>${f.estimated_weeks} 周</strong>（约 ${f.estimated_days} 天）</span>
+            <span>📅 目标日期 <strong>${f.estimated_end_date}</strong></span>
+            <span>⚖️ 每周 ${f.weekly_rate_kg} kg</span>
+        </div>
+    `;
+
+    document.getElementById('milestoneList').innerHTML = f.milestones.map(m => `
+        <div class="milestone-item">
+            <div class="milestone-pct">${m.pct}%</div>
+            <div class="milestone-info">
+                <div class="milestone-weight">${m.weight_kg} kg · 体脂 ${m.body_fat_pct}%</div>
+                <div class="milestone-note">第 ${m.week} 周 · 已减 ${m.fat_lost_kg} kg 脂肪</div>
+            </div>
+        </div>
+    `).join('');
+}
+
+// ============================================================
 // 每日方案
 // ============================================================
 async function loadDailyPlan() {
@@ -273,6 +336,10 @@ async function loadDailyPlan() {
         const phase = plan.phase;
         const diet = plan.diet;
         const exercise = plan.exercise;
+
+        // 代谢概览 + 减脂路线图
+        renderMetabolism(plan.metabolism);
+        renderForecast(plan.forecast);
 
         // 阶段徽章
         document.getElementById('phaseEmoji').textContent = phase.phase_emoji || '❓';
@@ -588,6 +655,26 @@ function closeModal(id) {
         document.getElementById('exerciseSearchResults').innerHTML = '';
         document.getElementById('exerciseSearchResults').classList.remove('active');
     }
+    if (id === 'bodyLogModal') {
+        document.getElementById('bodyWeight').value = '';
+        document.getElementById('bodyFat').value = '';
+        document.getElementById('bodyWaist').value = '';
+        document.getElementById('bodyThigh').value = '';
+        document.getElementById('bodyCalf').value = '';
+    }
+}
+
+// 打开记录弹窗（HTML onclick 引用，需显式定义）
+function openAddFoodModal() {
+    openModal('addFoodModal');
+}
+
+function openAddExerciseModal() {
+    openModal('addExerciseModal');
+}
+
+function openBodyLogModal() {
+    openModal('bodyLogModal');
 }
 
 // ============================================================
@@ -909,8 +996,20 @@ async function loadProfile() {
                 <span class="profile-value">${p.last_period_start || '未记录'}</span>
             </div>
             <div class="profile-item">
-                <span class="profile-label">每日消耗(TDEE)</span>
-                <span class="profile-value">${p.tdee} kcal</span>
+                <span class="profile-label">基础代谢(BMR)</span>
+                <span class="profile-value">${p.bmr || '--'} kcal</span>
+            </div>
+            <div class="profile-item">
+                <span class="profile-label">每日总消耗(TDEE)</span>
+                <span class="profile-value">${p.tdee_computed || p.tdee} kcal</span>
+            </div>
+            <div class="profile-item">
+                <span class="profile-label">目标代谢(建议摄入)</span>
+                <span class="profile-value highlight">${p.target_calories || '--'} kcal</span>
+            </div>
+            <div class="profile-item">
+                <span class="profile-label">每日热量缺口</span>
+                <span class="profile-value">${p.deficit != null ? p.deficit + ' kcal' : '--'}</span>
             </div>
         `;
 
@@ -972,10 +1071,18 @@ async function loadProfile() {
                 <input type="date" id="editLastPeriod" value="${p.last_period_start || ''}">
             </div>
             <div class="form-group">
-                <label>每日消耗 TDEE (kcal)</label>
-                <input type="number" id="editTDEE" value="${p.tdee}">
+                <label>活动水平（用于推算 TDEE）</label>
+                <select id="editActivityLevel">
+                    <option value="1.2">久坐（几乎不运动）</option>
+                    <option value="1.375">轻度活动（每周 1-3 次）</option>
+                    <option value="1.55">中度活动（每周 3-5 次）</option>
+                    <option value="1.725">高度活动（每周 6-7 次）</option>
+                </select>
+                <small style="color:var(--text-muted)">每日消耗 = 基础代谢 × 活动系数</small>
             </div>
         `;
+        // 设置当前活动水平
+        document.getElementById('editActivityLevel').value = String(p.activity_level || 1.4);
     } catch (err) {
         console.error('加载档案失败', err);
     }
@@ -998,7 +1105,7 @@ async function submitProfile() {
         cycle_length: parseInt(document.getElementById('editCycleLength').value),
         period_length: parseInt(document.getElementById('editPeriodLength').value),
         last_period_start: document.getElementById('editLastPeriod').value,
-        tdee: parseInt(document.getElementById('editTDEE').value),
+        activity_level: parseFloat(document.getElementById('editActivityLevel').value) || 1.4,
     };
 
     const result = await apiPut('/api/profile', data);

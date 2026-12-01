@@ -495,7 +495,8 @@ def update_profile(user_id, updates):
     if not updates:
         return
     set_clause = ", ".join(f"{k}=?" for k in updates)
-    values = list(updates.values())
+    # 注意：SET 占位符 + WHERE user_id=? 的占位符都要有值
+    values = list(updates.values()) + [user_id]
     execute(f"UPDATE profile SET {set_clause} WHERE user_id=?", values)
 
 
