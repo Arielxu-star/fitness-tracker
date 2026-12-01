@@ -1,0 +1,116 @@
+<!--pages/index/index.wxml-->
+<view class="container">
+  <!-- 日期和阶段 -->
+  <view class="header-card">
+    <view class="header-row">
+      <view class="date-info">
+        <text class="date-text">{{dateText}}</text>
+        <text class="phase-tag tag-{{phaseTag}}">{{phaseText}} Day {{phaseDay}}</text>
+      </view>
+      <view class="user-info" bindtap="goToProfile">
+        <text class="user-avatar">{{userAvatar}}</text>
+        <text class="user-name">{{userName}}</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 数据卡片 -->
+  <view class="stats-grid">
+    <view class="stat-card">
+      <view class="stat-icon">🍽️</view>
+      <view class="stat-value">{{summary.intake_kcal}}</view>
+      <view class="stat-label">今日摄入 kcal</view>
+    </view>
+    <view class="stat-card">
+      <view class="stat-icon">🎯</view>
+      <view class="stat-value">{{targetKcal}}</view>
+      <view class="stat-label">今日目标 kcal</view>
+    </view>
+    <view class="stat-card">
+      <view class="stat-icon">🔥</view>
+      <view class="stat-value">{{summary.exercise_kcal}}</view>
+      <view class="stat-label">运动消耗 kcal</view>
+    </view>
+    <view class="stat-card">
+      <view class="stat-icon">📊</view>
+      <view class="stat-value">{{summary.intake_kcal - summary.exercise_kcal}}</view>
+      <view class="stat-label">净摄入 kcal</view>
+    </view>
+  </view>
+
+  <!-- 营养素 -->
+  <view class="card">
+    <view class="card-title">今日营养素</view>
+    <view class="nutrient-row">
+      <view class="nutrient-item">
+        <view class="nutrient-label">蛋白质</view>
+        <view class="progress-bar">
+          <view class="progress-fill" style="width: {{proteinPct}}%"></view>
+        </view>
+        <view class="nutrient-value">{{summary.protein_g || 0}} / {{targetProtein}}g</view>
+      </view>
+      <view class="nutrient-item">
+        <view class="nutrient-label">脂肪</view>
+        <view class="progress-bar">
+          <view class="progress-fill" style="width: {{fatPct}}%; background: #f59e0b;"></view>
+        </view>
+        <view class="nutrient-value">{{summary.fat_g || 0}} / {{targetFat}}g</view>
+      </view>
+      <view class="nutrient-item">
+        <view class="nutrient-label">碳水</view>
+        <view class="progress-bar">
+          <view class="progress-fill" style="width: {{carbsPct}}%; background: #7c3aed;"></view>
+        </view>
+        <view class="nutrient-value">{{summary.carbs_g || 0}} / {{targetCarbs}}g</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 今日推荐 -->
+  <view class="card">
+    <view class="card-title">📋 今日推荐</view>
+    <view class="plan-section" wx:if="{{plan.diet}}">
+      <view class="plan-label">🍽️ 饮食建议</view>
+      <view class="plan-items">
+        <view class="plan-item" wx:for="{{plan.diet.foods}}" wx:key="name">
+          <text class="plan-emoji">{{item.emoji}}</text>
+          <text class="plan-name">{{item.name}}</text>
+          <text class="plan-kcal">{{item.kcal}} kcal</text>
+        </view>
+      </view>
+    </view>
+    <view class="plan-section" wx:if="{{plan.exercise}}">
+      <view class="plan-label">🏃 运动建议</view>
+      <view class="plan-items">
+        <view class="plan-item" wx:for="{{plan.exercise.activities}}" wx:key="name">
+          <text class="plan-emoji">{{item.emoji}}</text>
+          <text class="plan-name">{{item.name}}</text>
+          <text class="plan-kcal">{{item.duration}} 分钟</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 恋爱日历入口 -->
+  <view class="card love-card" bindtap="goToLoveCalendar">
+    <view class="love-icon">💕</view>
+    <view class="love-info">
+      <view class="love-title">我们已经在一起</view>
+      <view class="love-days">{{loveDays}} 天</view>
+      <view class="love-date">始于 {{anniversaryDate}}</view>
+    </view>
+    <view class="love-arrow">›</view>
+  </view>
+
+  <!-- 快速操作 -->
+  <view class="quick-actions">
+    <view class="action-btn" bindtap="goToFood">
+      <text class="action-icon">🍽️</text>
+      <text class="action-text">记录饮食</text>
+    </view>
+    <view class="action-btn" bindtap="goToExercise">
+      <text class="action-icon">🏃</text>
+      <text class="action-text">记录运动</text>
+    </view>
+  </view>
+</view>

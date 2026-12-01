@@ -1,0 +1,62 @@
+<!--pages/login/login.wxml-->
+<view class="container">
+  <view class="auth-card">
+    <view class="auth-logo">
+      <text class="logo-icon">🌿</text>
+      <view class="logo-text">好好生活计划</view>
+      <view class="logo-sub">智能饮食运动管理</view>
+    </view>
+
+    <view class="auth-tabs">
+      <view class="auth-tab {{activeTab === 'login' ? 'active' : ''}}" bindtap="switchTab" data-tab="login">登录</view>
+      <view class="auth-tab {{activeTab === 'register' ? 'active' : ''}}" bindtap="switchTab" data-tab="register">注册</view>
+    </view>
+
+    <view class="auth-message {{messageType}}" wx:if="{{messageText}}">{{messageText}}</view>
+
+    <!-- 登录表单 -->
+    <view class="auth-form {{activeTab === 'login' ? 'active' : ''}}">
+      <view class="form-group">
+        <label>用户名</label>
+        <input class="input" placeholder="请输入用户名" value="{{loginForm.username}}" bindinput="onLoginInput" data-field="username" />
+      </view>
+      <view class="form-group">
+        <label>密码</label>
+        <input class="input" password placeholder="请输入密码" value="{{loginForm.password}}" bindinput="onLoginInput" data-field="password" />
+      </view>
+      <button class="btn-primary" bindtap="handleLogin" disabled="{{loading}}" loading="{{loading}}">登录</button>
+    </view>
+
+    <!-- 注册表单 -->
+    <view class="auth-form {{activeTab === 'register' ? 'active' : ''}}">
+      <view class="form-group">
+        <label>用户名</label>
+        <input class="input" placeholder="2-20 个字符" value="{{registerForm.username}}" bindinput="onRegisterInput" data-field="username" />
+      </view>
+      <view class="form-group">
+        <label>密码</label>
+        <input class="input" password placeholder="至少 6 位" value="{{registerForm.password}}" bindinput="onRegisterInput" data-field="password" />
+      </view>
+      <view class="form-group">
+        <label>昵称（可选）</label>
+        <input class="input" placeholder="显示名称" value="{{registerForm.display_name}}" bindinput="onRegisterInput" data-field="display_name" />
+      </view>
+      <view class="form-group">
+        <label>性别</label>
+        <view class="gender-select">
+          <view class="gender-option {{registerForm.gender === 'female' ? 'selected' : ''}}" bindtap="selectGender" data-gender="female">
+            <text class="emoji">👩</text>
+            <text class="label">女生</text>
+          </view>
+          <view class="gender-option {{registerForm.gender === 'male' ? 'selected' : ''}}" bindtap="selectGender" data-gender="male">
+            <text class="emoji">👨</text>
+            <text class="label">男生</text>
+          </view>
+        </view>
+      </view>
+      <button class="btn-primary" bindtap="handleRegister" disabled="{{loading}}" loading="{{loading}}">注册并登录</button>
+    </view>
+
+    <view class="auth-footer">注册即表示同意服务条款</view>
+  </view>
+</view>

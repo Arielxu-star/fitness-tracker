@@ -1,0 +1,39 @@
+<!--pages/exercise/exercise.wxml-->
+<view class="container">
+  <view class="card">
+    <view class="card-title">🏃 记录运动</view>
+    <view class="form-group">
+      <label>搜索运动</label>
+      <input class="input" placeholder="如：跑步、游泳" value="{{searchKeyword}}" bindinput="onSearchInput" bindconfirm="searchExercise" />
+      <view class="search-results" wx:if="{{searchResults.length > 0}}">
+        <view class="search-item" wx:for="{{searchResults}}" wx:key="id" bindtap="selectExercise" data-item="{{item}}">
+          <text class="search-name">{{item.name}}</text>
+          <text class="search-kcal">MET {{item.met}}</text>
+        </view>
+      </view>
+    </view>
+    <view class="form-group" wx:if="{{selectedExercise}}">
+      <label>已选：{{selectedExercise.name}}</label>
+      <view class="duration-row">
+        <slider min="5" max="120" step="5" value="{{duration}}" bindchange="onDurationChange" activeColor="#e8729c" />
+        <text class="duration-value">{{duration}} 分钟</text>
+      </view>
+      <view class="kcal-preview">预计消耗 {{estimatedKcal}} kcal</view>
+    </view>
+    <button class="btn-primary" bindtap="submitExercise" disabled="{{!selectedExercise || loading}}" loading="{{loading}}">添加记录</button>
+  </view>
+
+  <view class="card" wx:if="{{todayLogs.length > 0}}">
+    <view class="card-title">📋 今日运动记录</view>
+    <view class="log-list">
+      <view class="log-item" wx:for="{{todayLogs}}" wx:key="id">
+        <view class="log-emoji">{{item.emoji || '🏃'}}</view>
+        <view class="log-info">
+          <view class="log-name">{{item.exercise_name}}</view>
+          <view class="log-detail">{{item.duration_min}} 分钟 · {{item.intensity || '中'}}</view>
+        </view>
+        <view class="log-kcal">{{item.kcal}} kcal</view>
+      </view>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,153 @@
+/* pages/login/login.wxss */
+.container {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #fdf2f6 0%, #faf7fa 50%, #f0ebf5 100%);
+  padding: 40rpx;
+}
+
+.auth-card {
+  background: white;
+  border-radius: 24rpx;
+  box-shadow: 0 8rpx 40rpx rgba(232, 114, 156, 0.15);
+  width: 100%;
+  padding: 60rpx 50rpx;
+  position: relative;
+  overflow: hidden;
+}
+
+.auth-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 8rpx;
+  background: linear-gradient(90deg, #e8729c, #7c6bb5);
+}
+
+.auth-logo {
+  text-align: center;
+  margin-bottom: 40rpx;
+}
+
+.logo-icon {
+  font-size: 80rpx;
+  display: block;
+  margin-bottom: 16rpx;
+}
+
+.logo-text {
+  font-size: 40rpx;
+  font-weight: 700;
+  color: #333;
+}
+
+.logo-sub {
+  font-size: 26rpx;
+  color: #999;
+  margin-top: 8rpx;
+}
+
+.auth-tabs {
+  display: flex;
+  background: #faf0f4;
+  border-radius: 16rpx;
+  padding: 8rpx;
+  margin-bottom: 30rpx;
+}
+
+.auth-tab {
+  flex: 1;
+  padding: 16rpx;
+  text-align: center;
+  border: none;
+  background: transparent;
+  border-radius: 12rpx;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #666;
+}
+
+.auth-tab.active {
+  background: white;
+  color: #e8729c;
+  box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.08);
+}
+
+.auth-message {
+  padding: 16rpx 24rpx;
+  border-radius: 12rpx;
+  font-size: 26rpx;
+  margin-bottom: 20rpx;
+}
+
+.auth-message.error {
+  background: #fef2f2;
+  color: #dc2626;
+  border: 2rpx solid #fecaca;
+}
+
+.auth-message.success {
+  background: #f0fdf4;
+  color: #16a34a;
+  border: 2rpx solid #bbf7d0;
+}
+
+.auth-form {
+  display: none;
+}
+
+.auth-form.active {
+  display: block;
+}
+
+.form-group {
+  margin-bottom: 24rpx;
+}
+
+.form-group label {
+  display: block;
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #666;
+  margin-bottom: 10rpx;
+}
+
+.gender-select {
+  display: flex;
+  gap: 20rpx;
+}
+
+.gender-option {
+  flex: 1;
+  padding: 20rpx;
+  border: 2rpx solid #eee;
+  border-radius: 16rpx;
+  text-align: center;
+}
+
+.gender-option.selected {
+  border-color: #e8729c;
+  background: #faf0f4;
+}
+
+.gender-option .emoji {
+  font-size: 40rpx;
+  display: block;
+  margin-bottom: 8rpx;
+}
+
+.gender-option .label {
+  font-size: 26rpx;
+  color: #666;
+}
+
+.auth-footer {
+  text-align: center;
+  margin-top: 30rpx;
+  font-size: 24rpx;
+  color: #999;
+}

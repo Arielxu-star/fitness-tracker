@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>登录 - 她·减脂计划</title>
+    <title>登录 - 好好生活计划</title>
     <link rel="stylesheet" href="/static/css/style.css">
     <style>
         .auth-page {
@@ -196,9 +196,9 @@
     <div class="auth-page">
         <div class="auth-card">
             <div class="auth-logo">
-                <span class="logo-icon">🥗</span>
-                <div class="logo-text">她·减脂计划</div>
-                <div class="logo-sub">经期友好的智能饮食运动管理</div>
+                <span class="logo-icon">🌿</span>
+                <div class="logo-text">好好生活计划</div>
+                <div class="logo-sub">智能饮食运动管理</div>
             </div>
 
             <div class="auth-tabs">
@@ -209,7 +209,7 @@
             <div class="auth-message" id="authMessage"></div>
 
             <!-- 登录表单 -->
-            <form class="auth-form active" id="loginForm" onsubmit="event.preventDefault(); handleLogin(event);">
+            <form class="auth-form active" id="loginForm">
                 <div class="form-group">
                     <label>用户名</label>
                     <input type="text" id="loginUsername" placeholder="请输入用户名" required>
@@ -222,7 +222,7 @@
             </form>
 
             <!-- 注册表单 -->
-            <form class="auth-form" id="registerForm" onsubmit="event.preventDefault(); handleRegister(event);">
+            <form class="auth-form" id="registerForm">
                 <div class="form-group">
                     <label>用户名</label>
                     <input type="text" id="regUsername" placeholder="2-20 个字符" required>
@@ -354,12 +354,16 @@
             return false;
         }
 
+        // 绑定表单提交事件
+        document.getElementById('loginForm').addEventListener('submit', handleLogin);
+        document.getElementById('registerForm').addEventListener('submit', handleRegister);
+
         // 如果已登录，直接跳转
-        fetch('/api/me').then(r => r.json()).then(data => {
+        fetch('/api/me').then(function(r) { return r.json(); }).then(function(data) {
             if (data.logged_in) {
                 window.location.href = '/';
             }
-        });
+        }).catch(function() {});
     </script>
 </body>
 </html>

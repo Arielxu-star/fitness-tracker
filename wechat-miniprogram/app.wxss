@@ -1,0 +1,111 @@
+/**app.wxss**/
+page {
+  height: 100%;
+  background: #f5f5f5;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+.container {
+  padding: 20rpx;
+}
+
+/* 通用卡片样式 */
+.card {
+  background: #fff;
+  border-radius: 20rpx;
+  padding: 30rpx;
+  margin-bottom: 20rpx;
+  box-shadow: 0 4rpx 20rpx rgba(0,0,0,0.05);
+}
+
+/* 主色 */
+.primary { color: #e8729c; }
+.primary-bg { background: #e8729c; }
+
+/* 文字颜色 */
+.text-muted { color: #999; }
+.text-small { font-size: 24rpx; }
+.text-large { font-size: 40rpx; font-weight: 600; }
+.text-bold { font-weight: 600; }
+
+/* 按钮 */
+.btn-primary {
+  background: linear-gradient(135deg, #e8729c, #d14d7a);
+  color: #fff;
+  border: none;
+  border-radius: 60rpx;
+  padding: 24rpx;
+  font-size: 32rpx;
+  font-weight: 600;
+  text-align: center;
+}
+.btn-primary::after { border: none; }
+
+.btn-outline {
+  background: transparent;
+  border: 2rpx solid #e8729c;
+  color: #e8729c;
+  border-radius: 60rpx;
+  padding: 24rpx;
+  font-size: 32rpx;
+  text-align: center;
+}
+.btn-outline::after { border: none; }
+
+/* 输入框 */
+.input {
+  background: #f8f8f8;
+  border: 2rpx solid #eee;
+  border-radius: 16rpx;
+  padding: 24rpx;
+  font-size: 30rpx;
+}
+
+.input-focus {
+  border-color: #e8729c;
+}
+
+/* 标签 */
+.tag {
+  display: inline-block;
+  padding: 6rpx 20rpx;
+  border-radius: 30rpx;
+  font-size: 22rpx;
+  margin-right: 12rpx;
+}
+.tag-menstrual { background: #fef2f2; color: #e8729c; }
+.tag-follicular { background: #f0fdf4; color: #22c55e; }
+.tag-ovulation { background: #fffbeb; color: #f59e0b; }
+.tag-luteal { background: #f5f3ff; color: #7c3aed; }
+
+/* 进度条 */
+.progress-bar {
+  height: 16rpx;
+  background: #f0f0f0;
+  border-radius: 8rpx;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #e8729c, #d14d7a);
+  border-radius: 8rpx;
+  transition: width 0.3s;
+}
+
+/* 列表 */
+.list-item {
+  background: #fff;
+  border-radius: 16rpx;
+  padding: 24rpx;
+  margin-bottom: 16rpx;
+  display: flex;
+  align-items: center;
+}
+
+/* 空状态 */
+.empty-state {
+  text-align: center;
+  padding: 80rpx 40rpx;
+  color: #999;
+  font-size: 28rpx;
+}

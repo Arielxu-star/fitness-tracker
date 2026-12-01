@@ -1,0 +1,234 @@
+/* pages/index/index.wxss */
+.container {
+  padding: 20rpx;
+  padding-bottom: 120rpx;
+}
+
+/* 头部卡片 */
+.header-card {
+  background: linear-gradient(135deg, #e8729c, #d14d7a);
+  border-radius: 24rpx;
+  padding: 30rpx;
+  margin-bottom: 20rpx;
+  color: white;
+}
+
+.header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.date-text {
+  font-size: 32rpx;
+  font-weight: 600;
+}
+
+.phase-tag {
+  display: inline-block;
+  margin-top: 8rpx;
+  padding: 4rpx 16rpx;
+  border-radius: 20rpx;
+  font-size: 22rpx;
+  background: rgba(255,255,255,0.25);
+  color: white;
+}
+
+.user-info {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.user-avatar {
+  font-size: 40rpx;
+}
+
+.user-name {
+  font-size: 28rpx;
+  font-weight: 500;
+}
+
+/* 数据卡片 */
+.stats-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16rpx;
+  margin-bottom: 20rpx;
+}
+
+.stat-card {
+  background: white;
+  border-radius: 20rpx;
+  padding: 24rpx;
+  text-align: center;
+  box-shadow: 0 4rpx 20rpx rgba(0,0,0,0.05);
+}
+
+.stat-icon {
+  font-size: 36rpx;
+  margin-bottom: 8rpx;
+}
+
+.stat-value {
+  font-size: 44rpx;
+  font-weight: 700;
+  color: #e8729c;
+}
+
+.stat-label {
+  font-size: 22rpx;
+  color: #999;
+  margin-top: 4rpx;
+}
+
+/* 营养素 */
+.card {
+  background: white;
+  border-radius: 20rpx;
+  padding: 30rpx;
+  margin-bottom: 20rpx;
+  box-shadow: 0 4rpx 20rpx rgba(0,0,0,0.05);
+}
+
+.card-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  margin-bottom: 20rpx;
+  color: #333;
+}
+
+.nutrient-row {
+  display: flex;
+  flex-direction: column;
+  gap: 20rpx;
+}
+
+.nutrient-item {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.nutrient-label {
+  width: 80rpx;
+  font-size: 24rpx;
+  color: #666;
+}
+
+.nutrient-value {
+  font-size: 22rpx;
+  color: #999;
+  width: 160rpx;
+  text-align: right;
+}
+
+/* 推荐 */
+.plan-section {
+  margin-bottom: 20rpx;
+}
+
+.plan-section:last-child {
+  margin-bottom: 0;
+}
+
+.plan-label {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #666;
+  margin-bottom: 12rpx;
+}
+
+.plan-item {
+  display: flex;
+  align-items: center;
+  padding: 12rpx 0;
+  border-bottom: 2rpx solid #f5f5f5;
+}
+
+.plan-item:last-child {
+  border-bottom: none;
+}
+
+.plan-emoji {
+  font-size: 32rpx;
+  margin-right: 12rpx;
+}
+
+.plan-name {
+  flex: 1;
+  font-size: 28rpx;
+  color: #333;
+}
+
+.plan-kcal {
+  font-size: 24rpx;
+  color: #999;
+}
+
+/* 恋爱卡片 */
+.love-card {
+  display: flex;
+  align-items: center;
+  background: linear-gradient(135deg, #e8729c 0%, #d14d7a 50%, #7c6bb5 100%);
+  color: white;
+  padding: 30rpx;
+  gap: 20rpx;
+}
+
+.love-icon {
+  font-size: 60rpx;
+}
+
+.love-info {
+  flex: 1;
+}
+
+.love-title {
+  font-size: 24rpx;
+  opacity: 0.9;
+}
+
+.love-days {
+  font-size: 48rpx;
+  font-weight: 700;
+  margin: 8rpx 0;
+}
+
+.love-date {
+  font-size: 22rpx;
+  opacity: 0.8;
+}
+
+.love-arrow {
+  font-size: 48rpx;
+  opacity: 0.7;
+}
+
+/* 快速操作 */
+.quick-actions {
+  display: flex;
+  gap: 16rpx;
+  margin-bottom: 20rpx;
+}
+
+.action-btn {
+  flex: 1;
+  background: white;
+  border-radius: 20rpx;
+  padding: 30rpx;
+  text-align: center;
+  box-shadow: 0 4rpx 20rpx rgba(0,0,0,0.05);
+}
+
+.action-icon {
+  font-size: 48rpx;
+  display: block;
+  margin-bottom: 12rpx;
+}
+
+.action-text {
+  font-size: 28rpx;
+  color: #333;
+  font-weight: 500;
+}

@@ -1,0 +1,68 @@
+<!--pages/profile/profile.wxml-->
+<view class="container">
+  <view class="profile-header">
+    <text class="profile-avatar">{{userAvatar}}</text>
+    <view class="profile-info">
+      <view class="profile-name">{{userName}}</view>
+      <view class="profile-username">@{{username}}</view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="card-title">📊 今日数据</view>
+    <view class="stats-row">
+      <view class="stat-item">
+        <view class="stat-value">{{summary.intake_kcal}}</view>
+        <view class="stat-label">摄入 kcal</view>
+      </view>
+      <view class="stat-item">
+        <view class="stat-value">{{summary.exercise_kcal}}</view>
+        <view class="stat-label">运动 kcal</view>
+      </view>
+      <view class="stat-item">
+        <view class="stat-value">{{summary.intake_kcal - summary.exercise_kcal}}</view>
+        <view class="stat-label">净摄入 kcal</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="card-title">💕 恋爱日历</view>
+    <view class="love-info-row">
+      <view class="love-item">
+        <view class="love-value">{{loveDays}}</view>
+        <view class="love-label">在一起天数</view>
+      </view>
+      <view class="love-item">
+        <view class="love-value">{{monthsTogether}}</view>
+        <view class="love-label">月</view>
+      </view>
+      <view class="love-item">
+        <view class="love-value">{{daysToNextAnniv}}</view>
+        <view class="love-label">天后周年</view>
+      </view>
+    </view>
+    <view class="love-date">始于 {{anniversaryDate}}</view>
+  </view>
+
+  <view class="card">
+    <view class="card-title">⚙️ 设置</view>
+    <view class="settings-list">
+      <view class="settings-item" bindtap="editProfile">
+        <text class="settings-icon">👤</text>
+        <text class="settings-text">编辑个人资料</text>
+        <text class="settings-arrow">›</text>
+      </view>
+      <view class="settings-item" bindtap="editLoveCalendar">
+        <text class="settings-icon">💕</text>
+        <text class="settings-text">设置恋爱日历</text>
+        <text class="settings-arrow">›</text>
+      </view>
+      <view class="settings-item" bindtap="logout">
+        <text class="settings-icon">⎋</text>
+        <text class="settings-text" style="color: #dc2626;">退出登录</text>
+        <text class="settings-arrow">›</text>
+      </view>
+    </view>
+  </view>
+</view>
