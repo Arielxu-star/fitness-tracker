@@ -27,7 +27,9 @@ from vision_recognition import get_recognizer, load_config as load_vision_config
 from preference_engine import get_engine as get_preference_engine
 
 app = Flask(__name__)
-app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", os.urandom(24).hex())
+# 固定密钥：gunicorn 多 worker 各自 os.urandom 会导致 session 签名不一致，
+# 表现为登录后部分请求 401、页面反复闪退回登录页。优先读环境变量，回退到固定值。
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or "haohao-life-fixed-secret-key-v1"
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024  # 16MB
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=30)
 
