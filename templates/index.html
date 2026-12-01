@@ -639,13 +639,17 @@
         <div class="modal-overlay" onclick="closeModal('addMarkerModal')"></div>
         <div class="modal-content">
             <div class="modal-header">
-                <h3>📍 添加标记</h3>
+                <h3 id="markerModalTitle">📍 添加标记</h3>
                 <button class="modal-close" onclick="closeModal('addMarkerModal')">✕</button>
             </div>
             <div class="modal-body">
                 <div class="form-group">
                     <label>地点名称</label>
-                    <input type="text" id="markerName" placeholder="如：故宫、南锣鼓巷">
+                    <input type="text" id="markerName" placeholder="如：故宫、南锣鼓巷" maxlength="50">
+                </div>
+                <div class="form-group">
+                    <label>到访日期（可选）</label>
+                    <input type="date" id="markerVisitDate">
                 </div>
                 <div class="form-group">
                     <label>图标</label>
@@ -664,14 +668,19 @@
                 </div>
                 <div class="form-group">
                     <label>备注（可选）</label>
-                    <input type="text" id="markerNote" placeholder="如：第一次约会的地方">
+                    <input type="text" id="markerNote" placeholder="如：第一次约会的地方" maxlength="200">
+                </div>
+                <div class="form-group" id="markerPosGroup" style="display:none;">
+                    <label>坐标（点击地图可重新选点）</label>
+                    <input type="text" id="markerPosText" readonly>
                 </div>
                 <input type="hidden" id="markerLat">
                 <input type="hidden" id="markerLng">
+                <input type="hidden" id="markerEditId">
             </div>
             <div class="modal-footer">
                 <button class="btn btn-secondary" onclick="closeModal('addMarkerModal')">取消</button>
-                <button class="btn btn-primary" onclick="submitMapMarker()">添加</button>
+                <button class="btn btn-primary" id="markerSubmitBtn" onclick="submitMapMarker()">添加</button>
             </div>
         </div>
     </div>

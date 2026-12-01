@@ -10,6 +10,20 @@ from database import query, query_one
 from data import PHASE_NUTRIENT_TAGS
 
 
+def _parse_date(value):
+    """容错解析 YYYY-MM-DD，失败返回 None"""
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
 class PreferenceEngine:
     def __init__(self):
         self.food_history = {}      # food_name -> {count, last_date, rating_sum, rating_count}
@@ -112,8 +126,9 @@ class PreferenceEngine:
 
             # 最近吃过 → 轻微多样性惩罚（不重罚）
             last = hist.get("last_date")
-            if last:
-                days_since = (date.today() - datetime.strptime(last, "%Y-%m-%d").date()).days
+            last_date = _parse_date(last)
+            if last_date:
+                days_since = (date.today() - last_date).days
                 if days_since < 1:
                     score -= 5  # 昨天刚吃过，轻微降权
                     reasons.append("刚吃过")
@@ -197,8 +212,9 @@ class PreferenceEngine:
                 reasons.append("常练")
 
             last = hist.get("last_date")
-            if last:
-                days_since = (date.today() - datetime.strptime(last, "%Y-%m-%d").date()).days
+            last_date = _parse_date(last)
+            if last_date:
+                days_since = (date.today() - last_date).days
                 if days_since < 1:
                     score -= 5  # 昨天刚做，轻微降权
                     reasons.append("刚做过")

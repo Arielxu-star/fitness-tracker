@@ -3,6 +3,7 @@
 减脂减重计划工具 - Flask 后端（多用户版）
 """
 import os
+import re
 import json
 import functools
 from datetime import date, datetime, timedelta
@@ -20,7 +21,8 @@ from database import (
     get_profile_by_user, update_profile,
     add_buddy, get_buddies, remove_buddy, get_buddy_logs, get_buddy_summary,
     get_love_calendar, save_love_calendar,
-    get_map_markers, add_map_marker, delete_map_marker
+    get_map_markers, add_map_marker, update_map_marker, get_map_marker,
+    delete_map_marker
 )
 from recommender import (generate_daily_plan, get_phase_info, PHASE_NAMES,
                          calc_bmr, calc_tdee, calc_metabolism)
@@ -90,6 +92,71 @@ def json_response(data, status=200):
 
 
 # ============================================================
+# 输入校验辅助
+# ============================================================
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def is_valid_date(value):
+    """校验 YYYY-MM-DD 是否为真实存在的日期"""
+    if not isinstance(value, str) or not DATE_RE.match(value):
+        return False
+    try:
+        datetime.strptime(value, "%Y-%m-%d")
+        return True
+    except ValueError:
+        return False
+
+
+def bad_date(field="日期"):
+    return json_response({"error": f"{field}格式错误，应为 YYYY-MM-DD"}, 400)
+
+
+def to_float(value, default=None):
+    """安全转 float，失败返回 default"""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def clamp(value, low, high, default):
+    """把数值限制在 [low, high]，非法则返回 default"""
+    v = to_float(value)
+    if v is None:
+        return default
+    return max(low, min(high, v))
+
+
+def _clamp_hours(value):
+    """睡眠时长：0-24 小时，非法则 None"""
+    v = to_float(value)
+    if v is None:
+        return None
+    return round(max(0, min(24, v)), 1)
+
+
+# profile 数值字段的合理区间（防止极端/恶意输入）
+PROFILE_LIMITS = {
+    "age": (10, 100),
+    "height_cm": (100, 230),
+    "weight_kg": (25, 300),
+    "body_fat_pct": (3, 70),
+    "waist_cm": (40, 200),
+    "thigh_cm": (25, 120),
+    "calf_cm": (15, 100),
+    "target_body_fat_pct": (5, 60),
+    "target_waist_cm": (40, 200),
+    "target_thigh_cm": (25, 120),
+    "target_calf_cm": (15, 100),
+    "cycle_length": (14, 60),
+    "period_length": (1, 20),
+    "activity_level": (1.0, 2.5),
+    "tdee": (800, 6000),
+}
+
+
+# ============================================================
 # 页面路由
 # ============================================================
 @app.route("/")
@@ -125,6 +192,14 @@ def register_api():
     # 检查用户名是否已存在
     if get_user_by_username(username):
         return json_response({"error": "用户名已存在"}, 409)
+    # 邮箱唯一性（如果填了）
+    if email:
+        if query_one("SELECT id FROM users WHERE email=?", (email,)):
+            return json_response({"error": "邮箱已被注册"}, 409)
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+            return json_response({"error": "邮箱格式不正确"}, 400)
+    if gender not in ("female", "male"):
+        return json_response({"error": "性别只能是 female 或 male"}, 400)
 
     password_hash = generate_password_hash(password)
     try:
@@ -132,7 +207,8 @@ def register_api():
     except Exception as e:
         return json_response({"error": f"注册失败: {str(e)}"}, 500)
 
-    # 自动登录
+    # 自动登录（清空旧会话，防止会话固定）
+    session.clear()
     session["user_id"] = user_id
     session.permanent = True
 
@@ -164,6 +240,8 @@ def login_api():
     if not user or not check_password_hash(user["password_hash"], password):
         return json_response({"error": "用户名或密码错误"}, 401)
 
+    # 重新生成会话，防止会话固定
+    session.clear()
     session["user_id"] = user["id"]
     session.permanent = True
     update_last_login(user["id"])
@@ -244,7 +322,34 @@ def update_profile_api():
     if not updates:
         return json_response({"error": "无有效字段"}, 400)
 
-    update_profile(get_current_user_id(), updates)
+    # 数值字段：非法值拒绝，避免写入 NULL/极端值
+    cleaned = {}
+    for key, value in updates.items():
+        if key in PROFILE_LIMITS:
+            if value is None or to_float(value) is None:
+                return json_response({"error": f"{key} 必须是数字"}, 400)
+            low, high = PROFILE_LIMITS[key]
+            cleaned[key] = clamp(value, low, high, low)
+        elif key == "gender":
+            if value not in ("female", "male"):
+                return json_response({"error": "性别只能是 female 或 male"}, 400)
+            cleaned[key] = value
+        elif key == "last_period_start":
+            if value in (None, ""):
+                cleaned[key] = None
+            elif not is_valid_date(value):
+                return bad_date("上次月经日期")
+            else:
+                cleaned[key] = value
+        elif key == "name":
+            cleaned[key] = (value or "").strip()[:30]
+        else:
+            cleaned[key] = value
+
+    if not cleaned:
+        return json_response({"error": "无有效字段"}, 400)
+
+    update_profile(get_current_user_id(), cleaned)
     return json_response({"success": True, "message": "档案已更新"})
 
 
@@ -273,8 +378,12 @@ def get_plan_api():
 @login_required
 def get_phase_api():
     target_date = request.args.get("date") or date.today().isoformat()
-    if isinstance(target_date, str):
+    if not is_valid_date(target_date):
+        return bad_date()
+    try:
         target_date = datetime.strptime(target_date, "%Y-%m-%d").date()
+    except ValueError:
+        return bad_date()
     profile = get_profile()
     info = get_phase_info(target_date, profile)
     return json_response({"success": True, "data": info})
@@ -306,6 +415,8 @@ def get_all_foods_api():
 @login_required
 def get_food_logs_api():
     target_date = request.args.get("date") or date.today().isoformat()
+    if not is_valid_date(target_date):
+        return bad_date()
     logs = query(
         "SELECT * FROM food_logs WHERE date=? AND user_id=? ORDER BY created_at DESC",
         (target_date, get_current_user_id())
@@ -320,30 +431,42 @@ def add_food_log_api():
     if not data:
         return json_response({"error": "无数据"}, 400)
 
-    food_name = data.get("food_name")
+    food_name = (data.get("food_name") or "").strip()
     if not food_name:
         return json_response({"error": "缺少食物名称"}, 400)
+    if len(food_name) > 50:
+        return json_response({"error": "食物名称过长（最多 50 字）"}, 400)
 
     target_date = data.get("date") or date.today().isoformat()
-    amount = data.get("amount", 100)
-    unit = data.get("unit", "g")
+    if not is_valid_date(target_date):
+        return bad_date()
+    amount = to_float(data.get("amount"), 100)
+    if amount is None or amount <= 0 or amount > 100000:
+        return json_response({"error": "数量必须大于 0"}, 400)
+    unit = (data.get("unit") or "g").strip()[:10] or "g"
     meal_type = data.get("meal_type", "snack")
-    notes = data.get("notes", "")
+    if meal_type not in ("breakfast", "lunch", "dinner", "snack"):
+        return json_response({"error": "无效的餐次"}, 400)
+    notes = (data.get("notes") or "").strip()[:200]
 
     # 查找食物库
     food = query_one("SELECT * FROM foods WHERE name=?", (food_name,))
     if food:
         base_amount = food["amount"] or 100
         ratio = amount / base_amount if base_amount else 1
-        kcal = round(food["kcal"] * ratio, 1)
-        protein = round(food["protein"] * ratio, 1)
-        fat = round(food["fat"] * ratio, 1)
-        carbs = round(food["carbs"] * ratio, 1)
+        # 食物库字段可能为 NULL，逐个容错
+        def _nut(field):
+            v = to_float(food.get(field))
+            return round(v * ratio, 1) if v is not None else 0
+        kcal = _nut("kcal")
+        protein = _nut("protein")
+        fat = _nut("fat")
+        carbs = _nut("carbs")
     else:
-        kcal = data.get("kcal", 0)
-        protein = data.get("protein", 0)
-        fat = data.get("fat", 0)
-        carbs = data.get("carbs", 0)
+        kcal = clamp(to_float(data.get("kcal"), 0), 0, 5000, 0)
+        protein = clamp(to_float(data.get("protein"), 0), 0, 500, 0)
+        fat = clamp(to_float(data.get("fat"), 0), 0, 300, 0)
+        carbs = clamp(to_float(data.get("carbs"), 0), 0, 1000, 0)
 
     log_id = execute(
         """INSERT INTO food_logs
@@ -398,6 +521,8 @@ def get_all_exercises_api():
 @login_required
 def get_exercise_logs_api():
     target_date = request.args.get("date") or date.today().isoformat()
+    if not is_valid_date(target_date):
+        return bad_date()
     logs = query(
         "SELECT * FROM exercise_logs WHERE date=? AND user_id=? ORDER BY created_at DESC",
         (target_date, get_current_user_id())
@@ -412,24 +537,36 @@ def add_exercise_log_api():
     if not data:
         return json_response({"error": "无数据"}, 400)
 
-    exercise_name = data.get("exercise_name")
+    exercise_name = (data.get("exercise_name") or "").strip()
     if not exercise_name:
         return json_response({"error": "缺少运动名称"}, 400)
+    if len(exercise_name) > 50:
+        return json_response({"error": "运动名称过长（最多 50 字）"}, 400)
 
     target_date = data.get("date") or date.today().isoformat()
-    duration_min = data.get("duration_min", 30)
+    if not is_valid_date(target_date):
+        return bad_date()
+    duration_min = to_float(data.get("duration_min"), 30)
+    if duration_min is None or duration_min <= 0 or duration_min > 1440:
+        return json_response({"error": "运动时长必须大于 0 且不超过 1440 分钟"}, 400)
     intensity = data.get("intensity", "medium")
-    notes = data.get("notes", "")
+    if intensity not in ("low", "medium", "high"):
+        return json_response({"error": "无效的运动强度"}, 400)
+    notes = (data.get("notes") or "").strip()[:200]
 
     profile = get_profile()
-    weight = profile.get("weight_kg", 52) if profile else 52
+    weight = to_float(profile.get("weight_kg"), 52) if profile else 52
+    if weight is None or weight <= 0:
+        weight = 52
 
     # 查找运动库
     ex = query_one("SELECT * FROM exercises WHERE name=?", (exercise_name,))
     if ex:
-        met = ex["met"]
+        met = to_float(ex.get("met"), 5.0)
+        if met is None or met <= 0:
+            met = 5.0
     else:
-        met = data.get("met", 5.0)
+        met = clamp(to_float(data.get("met"), 5.0), 1.0, 20.0, 5.0)
 
     # 强度修正
     intensity_factor = {"low": 0.85, "medium": 1.0, "high": 1.15}.get(intensity, 1.0)
@@ -467,6 +604,8 @@ def delete_exercise_log_api(log_id):
 @login_required
 def get_daily_summary_api():
     target_date = request.args.get("date") or date.today().isoformat()
+    if not is_valid_date(target_date):
+        return bad_date()
     summary = get_daily_summary(target_date, get_current_user_id())
 
     plan = generate_daily_plan(target_date, user_id=get_current_user_id())
@@ -498,7 +637,10 @@ def get_daily_summary_api():
 @app.route("/api/history", methods=["GET"])
 @login_required
 def get_history_api():
-    days = int(request.args.get("days", 7))
+    days = to_float(request.args.get("days"))
+    if days is None:
+        return json_response({"error": "days 必须是数字"}, 400)
+    days = int(clamp(days, 1, 365, 7))
     start_date = (date.today() - timedelta(days=days - 1)).isoformat()
     uid = get_current_user_id()
 
@@ -566,18 +708,41 @@ def add_body_log_api():
 
     uid = get_current_user_id()
     target_date = data.get("date") or date.today().isoformat()
+    if not is_valid_date(target_date):
+        return bad_date()
+
+    # 各围度/体重均为可选，但填了就必须是合理数值
+    body_limits = {
+        "weight_kg": (25, 300), "body_fat_pct": (3, 70), "waist_cm": (40, 200),
+        "thigh_cm": (25, 120), "calf_cm": (15, 100),
+    }
+    body_values = {}
+    for field, (low, high) in body_limits.items():
+        raw = data.get(field)
+        if raw in (None, ""):
+            body_values[field] = None
+            continue
+        v = to_float(raw)
+        if v is None or v <= 0:
+            return json_response({"error": f"{field} 必须是大于 0 的数字"}, 400)
+        body_values[field] = clamp(v, low, high, low)
+
+    # 至少填一项才有意义
+    if all(v is None for v in body_values.values()):
+        return json_response({"error": "请至少填写一项身体数据"}, 400)
+
     execute(
         """INSERT INTO body_logs (user_id, date, weight_kg, body_fat_pct, waist_cm, thigh_cm, calf_cm)
            VALUES (?,?,?,?,?,?,?)""",
-        (uid, target_date, data.get("weight_kg"), data.get("body_fat_pct"),
-         data.get("waist_cm"), data.get("thigh_cm"), data.get("calf_cm"))
+        (uid, target_date, body_values["weight_kg"], body_values["body_fat_pct"],
+         body_values["waist_cm"], body_values["thigh_cm"], body_values["calf_cm"])
     )
 
     # 同步更新 profile 最新值
     updates = {}
     for field in ["weight_kg", "body_fat_pct", "waist_cm", "thigh_cm", "calf_cm"]:
-        if data.get(field) is not None:
-            updates[field] = data[field]
+        if body_values.get(field) is not None:
+            updates[field] = body_values[field]
     if updates:
         update_profile(uid, updates)
 
@@ -591,6 +756,8 @@ def add_body_log_api():
 @login_required
 def get_feedback_api():
     target_date = request.args.get("date") or date.today().isoformat()
+    if not is_valid_date(target_date):
+        return bad_date()
     fb = query_one(
         "SELECT * FROM daily_feedback WHERE date=? AND user_id=?",
         (target_date, get_current_user_id())
@@ -607,6 +774,13 @@ def add_feedback_api():
 
     uid = get_current_user_id()
     target_date = data.get("date") or date.today().isoformat()
+    if not is_valid_date(target_date):
+        return bad_date()
+
+    # 各评分字段限制在 1-5，非法则丢弃
+    def _level(key):
+        v = to_float(data.get(key))
+        return int(clamp(v, 1, 5, 1)) if v is not None else None
 
     existing = query_one(
         "SELECT id FROM daily_feedback WHERE date=? AND user_id=?",
@@ -617,9 +791,10 @@ def add_feedback_api():
             """UPDATE daily_feedback SET hunger_level=?, energy_level=?, mood_level=?,
                sleep_quality=?, sleep_hours=?, cravings=?, period_flow=?, notes=?
                WHERE date=? AND user_id=?""",
-            (data.get("hunger_level"), data.get("energy_level"), data.get("mood_level"),
-             data.get("sleep_quality"), data.get("sleep_hours"),
-             data.get("cravings"), data.get("period_flow"), data.get("notes"),
+            (_level("hunger_level"), _level("energy_level"), _level("mood_level"),
+             _level("sleep_quality"), _clamp_hours(data.get("sleep_hours")),
+             (data.get("cravings") or "").strip()[:100], _level("period_flow"),
+             (data.get("notes") or "").strip()[:200],
              target_date, uid)
         )
     else:
@@ -628,10 +803,10 @@ def add_feedback_api():
                (user_id, date, hunger_level, energy_level, mood_level, sleep_quality,
                 sleep_hours, cravings, period_flow, notes)
                VALUES (?,?,?,?,?,?,?,?,?,?)""",
-            (uid, target_date, data.get("hunger_level"), data.get("energy_level"),
-             data.get("mood_level"), data.get("sleep_quality"),
-             data.get("sleep_hours"), data.get("cravings"),
-             data.get("period_flow"), data.get("notes"))
+            (uid, target_date, _level("hunger_level"), _level("energy_level"),
+             _level("mood_level"), _level("sleep_quality"),
+             _clamp_hours(data.get("sleep_hours")), (data.get("cravings") or "").strip()[:100],
+             _level("period_flow"), (data.get("notes") or "").strip()[:200])
         )
 
     return json_response({"success": True, "message": "反馈已保存"})
@@ -648,11 +823,19 @@ def add_recommendation_feedback_api():
         return json_response({"error": "无数据"}, 400)
 
     target_date = data.get("date") or date.today().isoformat()
+    if not is_valid_date(target_date):
+        return bad_date()
+    fb_type = data.get("type")
+    if fb_type not in ("diet", "exercise"):
+        return json_response({"error": "反馈类型只能是 diet 或 exercise"}, 400)
+    rating = to_float(data.get("rating"))
+    if rating is not None:
+        rating = int(clamp(rating, 1, 5, 1))
     execute(
         """INSERT INTO recommendation_feedback (user_id, date, type, rating, feedback, adjustments)
            VALUES (?,?,?,?,?,?)""",
-        (get_current_user_id(), target_date, data.get("type"), data.get("rating"),
-         data.get("feedback"), data.get("adjustments"))
+        (get_current_user_id(), target_date, fb_type, rating,
+         (data.get("feedback") or "").strip()[:200], (data.get("adjustments") or "").strip()[:200])
     )
     return json_response({"success": True, "message": "反馈已记录，方案将优化"})
 
@@ -701,7 +884,12 @@ def recognize_photo_api():
     if not photo_path:
         return json_response({"error": "缺少照片路径"}, 400)
 
-    filepath = os.path.join(UPLOAD_DIR, secure_filename(photo_path))
+    safe_name = secure_filename(photo_path)
+    if not safe_name:
+        return json_response({"error": "照片路径无效"}, 400)
+    filepath = os.path.join(UPLOAD_DIR, safe_name)
+    if not os.path.isfile(filepath):
+        return json_response({"error": "照片不存在"}, 404)
     recognizer = get_recognizer()
     recognition = recognizer.recognize(filepath)
 
@@ -811,12 +999,24 @@ def add_period_api():
     start_date = data.get("start_date")
     if not start_date:
         return json_response({"error": "缺少开始日期"}, 400)
+    if not is_valid_date(start_date):
+        return bad_date("开始日期")
+    end_date = data.get("end_date")
+    if end_date not in (None, ""):
+        if not is_valid_date(end_date):
+            return bad_date("结束日期")
+    else:
+        end_date = None
+    flow_level = to_float(data.get("flow_level"))
+    if flow_level is not None:
+        flow_level = int(clamp(flow_level, 1, 5, 1))
+    notes = (data.get("notes") or "").strip()[:200]
 
     uid = get_current_user_id()
     execute(
         """INSERT INTO period_logs (user_id, start_date, end_date, flow_level, notes)
            VALUES (?,?,?,?,?)""",
-        (uid, start_date, data.get("end_date"), data.get("flow_level"), data.get("notes"))
+        (uid, start_date, end_date, flow_level, notes)
     )
 
     # 更新 profile 的 last_period_start
@@ -918,7 +1118,10 @@ def get_love_calendar_api():
         return json_response({"success": True, "data": None})
 
     today = date.today()
-    anniversary = datetime.strptime(cal["anniversary_date"], "%Y-%m-%d").date()
+    try:
+        anniversary = datetime.strptime(cal["anniversary_date"], "%Y-%m-%d").date()
+    except (ValueError, TypeError):
+        return json_response({"error": "恋爱日历日期数据异常"}, 500)
     days_together = (today - anniversary).days
 
     # 计算下一个月纪念日
@@ -1004,25 +1207,85 @@ def add_map_marker_api():
     map_type = data.get("map_type", "beijing")
     if map_type not in ("beijing", "china"):
         return json_response({"error": "无效的地图类型"}, 400)
-    lat = data.get("lat")
-    lng = data.get("lng")
+    lat = to_float(data.get("lat"))
+    lng = to_float(data.get("lng"))
     name = (data.get("name") or "").strip()
     if lat is None or lng is None:
         return json_response({"error": "缺少坐标"}, 400)
+    if not (-90 <= lat <= 90) or not (-180 <= lng <= 180):
+        return json_response({"error": "坐标超出有效范围"}, 400)
     if not name:
         return json_response({"error": "请填写地点名称"}, 400)
+    if len(name) > 50:
+        return json_response({"error": "地点名称过长（最多 50 字）"}, 400)
 
-    note = (data.get("note") or "").strip() or None
-    emoji = data.get("emoji") or "📍"
+    note = (data.get("note") or "").strip()[:200] or None
+    emoji = (data.get("emoji") or "📍").strip()[:8] or "📍"
+    visit_date = data.get("visit_date")
+    if visit_date in (None, ""):
+        visit_date = None
+    elif not is_valid_date(visit_date):
+        return bad_date("到访日期")
 
-    marker_id = add_map_marker(get_current_user_id(), map_type, lat, lng, name, note, emoji)
+    marker_id = add_map_marker(get_current_user_id(), map_type, lat, lng,
+                               name, note, emoji, visit_date)
     return json_response({"success": True, "message": "标记已添加", "data": {"id": marker_id}})
+
+
+@app.route("/api/map-markers/<int:marker_id>", methods=["PUT"])
+@login_required
+def update_map_marker_api(marker_id):
+    """修改地图标记（仅本人）"""
+    data = request.get_json()
+    if not data:
+        return json_response({"error": "无数据"}, 400)
+
+    # 先确认归属，避免越权修改
+    existing = get_map_marker(marker_id, get_current_user_id())
+    if not existing:
+        return json_response({"error": "标记不存在或无权修改"}, 404)
+
+    allowed = {"name", "note", "emoji", "lat", "lng", "visit_date"}
+    updates = {k: v for k, v in data.items() if k in allowed}
+    if not updates:
+        return json_response({"error": "无有效字段"}, 400)
+
+    if "name" in updates:
+        name = (updates["name"] or "").strip()
+        if not name:
+            return json_response({"error": "请填写地点名称"}, 400)
+        if len(name) > 50:
+            return json_response({"error": "地点名称过长（最多 50 字）"}, 400)
+        updates["name"] = name
+    if "note" in updates:
+        updates["note"] = (updates["note"] or "").strip()[:200] or None
+    if "emoji" in updates:
+        updates["emoji"] = (updates["emoji"] or "").strip()[:8] or "📍"
+    if "lat" in updates or "lng" in updates:
+        lat = to_float(updates.get("lat"), existing["lat"])
+        lng = to_float(updates.get("lng"), existing["lng"])
+        if lat is None or lng is None or not (-90 <= lat <= 90) or not (-180 <= lng <= 180):
+            return json_response({"error": "坐标超出有效范围"}, 400)
+        updates["lat"], updates["lng"] = lat, lng
+    if "visit_date" in updates:
+        vd = updates["visit_date"]
+        if vd in (None, ""):
+            updates["visit_date"] = None
+        elif not is_valid_date(vd):
+            return bad_date("到访日期")
+
+    ok = update_map_marker(marker_id, get_current_user_id(), updates)
+    if not ok:
+        return json_response({"error": "标记不存在或无权修改"}, 404)
+    return json_response({"success": True, "message": "标记已更新"})
 
 
 @app.route("/api/map-markers/<int:marker_id>", methods=["DELETE"])
 @login_required
 def delete_map_marker_api(marker_id):
-    """删除地图标记"""
+    """删除地图标记（仅本人）"""
+    if not get_map_marker(marker_id, get_current_user_id()):
+        return json_response({"error": "标记不存在或无权删除"}, 404)
     delete_map_marker(marker_id, get_current_user_id())
     return json_response({"success": True, "message": "标记已删除"})
 

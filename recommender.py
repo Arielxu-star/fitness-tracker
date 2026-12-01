@@ -25,15 +25,33 @@ PHASE_EMOJI = {
 }
 
 
+def _parse_date(value):
+    """容错解析 YYYY-MM-DD，失败返回 None"""
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
 def get_cycle_day(target_date, profile):
     """计算 target_date 是月经周期的第几天（1-based）"""
-    last_period = profile.get("last_period_start")
+    last_period = _parse_date(profile.get("last_period_start"))
     if not last_period:
         return None
-    if isinstance(last_period, str):
-        last_period = datetime.strptime(last_period, "%Y-%m-%d").date()
     delta = (target_date - last_period).days
-    cycle_length = profile.get("cycle_length", 28) or 28
+    cycle_length = profile.get("cycle_length") or 28
+    try:
+        cycle_length = int(cycle_length)
+    except (TypeError, ValueError):
+        cycle_length = 28
+    if cycle_length <= 0:
+        cycle_length = 28
     # 处理跨周期
     cycle_day = (delta % cycle_length) + 1
     return cycle_day
@@ -86,9 +104,19 @@ def calc_bmr(profile):
 
     基于用户登记的身高/体重/年龄/性别计算，比手填的 TDEE 更准确。
     """
-    weight = profile.get("weight_kg") or 52
-    height = profile.get("height_cm") or 163
-    age = profile.get("age") or 25
+    # 极端值容错：非法/缺失时用默认值，并限制在生理合理区间
+    def _num(key, default, low, high):
+        try:
+            v = float(profile.get(key))
+        except (TypeError, ValueError):
+            return float(default)
+        if v <= 0:
+            return float(default)
+        return max(low, min(high, v))
+
+    weight = _num("weight_kg", 52, 25, 300)
+    height = _num("height_cm", 163, 100, 230)
+    age = _num("age", 25, 10, 100)
     gender = profile.get("gender") or "female"
 
     if gender == "male":
@@ -101,7 +129,13 @@ def calc_bmr(profile):
 def calc_tdee(profile):
     """每日总消耗 TDEE = 基础代谢 × 活动系数"""
     bmr = calc_bmr(profile)
-    activity = profile.get("activity_level") or 1.4
+    try:
+        activity = float(profile.get("activity_level"))
+    except (TypeError, ValueError):
+        activity = 1.4
+    if activity <= 0:
+        activity = 1.4
+    activity = max(1.0, min(2.5, activity))
     return round(bmr * activity)
 
 
@@ -136,11 +170,18 @@ def calc_forecast(profile, deficit=None):
     假设瘦体重不变，按目标体脂率反推目标体重；
     以各阶段平均热量缺口估算周期（1 kg 脂肪 ≈ 7700 kcal）。
     """
-    weight = profile.get("weight_kg") or 52
-    body_fat = profile.get("body_fat_pct") or 0
-    target_bf = profile.get("target_body_fat_pct") or body_fat
+    def _num(key, default):
+        try:
+            v = float(profile.get(key))
+        except (TypeError, ValueError):
+            return float(default)
+        return v if v > 0 else float(default)
 
-    if not body_fat or target_bf >= body_fat:
+    weight = _num("weight_kg", 52)
+    body_fat = _num("body_fat_pct", 0)
+    target_bf = _num("target_body_fat_pct", 0) or body_fat
+
+    if body_fat <= 0 or target_bf <= 0 or target_bf >= body_fat or target_bf >= 100:
         return None
 
     # 平均每日热量缺口：取四个阶段的均值（未显式传入时）
@@ -195,7 +236,20 @@ def calc_forecast(profile, deficit=None):
 
 def calc_macro_target(profile, phase, calorie_target):
     """计算宏量营养素目标"""
-    weight = profile.get("weight_kg", 52) or 52
+    try:
+        weight = float(profile.get("weight_kg"))
+    except (TypeError, ValueError):
+        weight = 52.0
+    if weight <= 0:
+        weight = 52.0
+    weight = max(25, min(300, weight))
+
+    try:
+        calorie_target = float(calorie_target)
+    except (TypeError, ValueError):
+        calorie_target = 1500.0
+    if calorie_target <= 0:
+        calorie_target = 1500.0
 
     # 蛋白质：始终保肌
     protein = round(weight * 1.8)
@@ -221,9 +275,9 @@ def calc_macro_target(profile, phase, calorie_target):
         "protein": protein,
         "fat": fat,
         "carbs": carbs,
-        "protein_pct": round(protein_kcal / calorie_target * 100),
-        "fat_pct": round(fat_kcal / calorie_target * 100),
-        "carbs_pct": round(carbs_kcal / calorie_target * 100),
+        "protein_pct": round(protein_kcal / calorie_target * 100) if calorie_target else 0,
+        "fat_pct": round(fat_kcal / calorie_target * 100) if calorie_target else 0,
+        "carbs_pct": round(max(0, carbs_kcal) / calorie_target * 100) if calorie_target else 0,
     }
 
 

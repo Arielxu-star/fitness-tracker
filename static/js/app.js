@@ -8,8 +8,23 @@ let currentUser = null;
 // ============================================================
 // 工具函数
 // ============================================================
+// HTML 转义：所有用户输入在写入 innerHTML 前都必须经过它，防止 XSS
+function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+// 本地时区日期（toISOString 是 UTC，东八区午夜会差一天）
 function formatDate(d) {
-    return d.toISOString().split('T')[0];
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
 }
 
 function today() {
@@ -25,13 +40,27 @@ function showToast(message, type = 'success') {
     }, 3000);
 }
 
+// 安全解析响应 JSON，非 JSON（如 500 HTML）时返回友好错误
+async function parseJson(res) {
+    try {
+        return await res.json();
+    } catch (e) {
+        return { error: '服务器响应异常，请稍后重试', need_auth: res.status === 401 };
+    }
+}
+
+function handleAuth(res, data) {
+    if (res.status === 401 && data && data.need_auth) {
+        window.location.href = '/login';
+        return true;
+    }
+    return false;
+}
+
 async function apiGet(url) {
     const res = await fetch(url);
-    const data = await res.json();
-    if (res.status === 401 && data.need_auth) {
-        window.location.href = '/login';
-        return null;
-    }
+    const data = await parseJson(res);
+    if (handleAuth(res, data)) return null;
     return data;
 }
 
@@ -41,11 +70,8 @@ async function apiPost(url, data) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data)
     });
-    const result = await res.json();
-    if (res.status === 401 && result.need_auth) {
-        window.location.href = '/login';
-        return null;
-    }
+    const result = await parseJson(res);
+    if (handleAuth(res, result)) return null;
     return result;
 }
 
@@ -55,12 +81,16 @@ async function apiPut(url, data) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data)
     });
-    return res.json();
+    const result = await parseJson(res);
+    if (handleAuth(res, result)) return null;
+    return result;
 }
 
 async function apiDelete(url) {
     const res = await fetch(url, { method: 'DELETE' });
-    return res.json();
+    const result = await parseJson(res);
+    if (handleAuth(res, result)) return null;
+    return result;
 }
 
 // ============================================================
@@ -122,22 +152,26 @@ async function loadBuddies() {
         list.innerHTML = '<div class="empty-state">还没有搭子，点击上方按钮添加</div>';
         return;
     }
+    // 存一份列表，供按 id 取名字（避免把用户名拼进 onclick 造成注入）
+    window._buddyList = data.data;
     list.innerHTML = data.data.map(b => `
         <div class="buddy-card">
-            <div class="buddy-avatar">${b.avatar_emoji || '👤'}</div>
+            <div class="buddy-avatar">${escapeHtml(b.avatar_emoji || '👤')}</div>
             <div class="buddy-info">
-                <div class="buddy-name">${b.display_name || b.username}</div>
-                <div class="buddy-username">@${b.username}</div>
+                <div class="buddy-name">${escapeHtml(b.display_name || b.username)}</div>
+                <div class="buddy-username">@${escapeHtml(b.username)}</div>
             </div>
             <div class="buddy-actions">
-                <button class="btn btn-sm btn-primary" onclick="viewBuddyLogs(${b.id}, '${b.display_name || b.username}')">查看打卡</button>
+                <button class="btn btn-sm btn-primary" onclick="viewBuddyLogs(${b.id})">查看打卡</button>
                 <button class="btn btn-sm btn-secondary" onclick="removeBuddy(${b.id})">移除</button>
             </div>
         </div>
     `).join('');
 }
 
-async function viewBuddyLogs(buddyId, buddyName) {
+async function viewBuddyLogs(buddyId) {
+    const buddy = (window._buddyList || []).find(b => b.id === buddyId);
+    const buddyName = buddy ? (buddy.display_name || buddy.username) : '搭子';
     const date = today();
     const data = await apiGet(`/api/buddy-logs?buddy_id=${buddyId}&date=${date}`);
     if (!data || !data.success) {
@@ -177,9 +211,9 @@ async function viewBuddyLogs(buddyId, buddyName) {
         html += '<div class="section-subtitle">🍽️ 饮食记录</div>';
         html += logs.food_logs.map(f => `
             <div class="buddy-log-item">
-                <span class="log-food">${f.food_name}</span>
-                <span class="log-amount">${f.amount}${f.unit}</span>
-                <span class="log-kcal">${f.kcal} kcal</span>
+                <span class="log-food">${escapeHtml(f.food_name)}</span>
+                <span class="log-amount">${escapeHtml(f.amount)}${escapeHtml(f.unit)}</span>
+                <span class="log-kcal">${escapeHtml(f.kcal)} kcal</span>
             </div>
         `).join('');
     }
@@ -189,9 +223,9 @@ async function viewBuddyLogs(buddyId, buddyName) {
         html += '<div class="section-subtitle">🏃 运动记录</div>';
         html += logs.exercise_logs.map(e => `
             <div class="buddy-log-item">
-                <span class="log-food">${e.exercise_name}</span>
-                <span class="log-amount">${e.duration_min}分钟</span>
-                <span class="log-kcal">${e.calories_burned} kcal</span>
+                <span class="log-food">${escapeHtml(e.exercise_name)}</span>
+                <span class="log-amount">${escapeHtml(e.duration_min)}分钟</span>
+                <span class="log-kcal">${escapeHtml(e.calories_burned)} kcal</span>
             </div>
         `).join('');
     }
@@ -330,7 +364,7 @@ function renderForecast(f) {
 async function loadDailyPlan() {
     try {
         const data = await apiGet('/api/plan');
-        if (!data.success) return;
+        if (!data || !data.success) return;
 
         const plan = data.data;
         const phase = plan.phase;
@@ -348,12 +382,14 @@ async function loadDailyPlan() {
 
         // 饮食方案
         document.getElementById('dietFocus').textContent = diet.focus;
-        document.getElementById('dietTips').innerHTML = diet.tips.map(t => `<li>${t}</li>`).join('');
+        document.getElementById('dietTips').innerHTML = diet.tips.map(t => `<li>${escapeHtml(t)}</li>`).join('');
 
         // 饮食推荐餐（含偏好排序原因）
         const meals = diet.meals;
         const mealLabels = { breakfast: '🌅 早餐', lunch: '☀️ 午餐', dinner: '🌙 晚餐', snack: '🍎 加餐' };
         let mealsHtml = '';
+        let foodIndex = 0;
+        window._mealFoods = [];
         for (const [key, foods] of Object.entries(meals)) {
             if (foods && foods.length > 0) {
                 mealsHtml += `
@@ -361,9 +397,12 @@ async function loadDailyPlan() {
                         <div class="meal-label">${mealLabels[key] || key}</div>
                         <div class="meal-foods">
                             ${foods.map(f => {
-                                const reasons = (f._reasons && f._reasons.length > 0) ? ` [${f._reasons.join(', ')}]` : '';
-                                return `<span class="food-chip" onclick="quickAddFood('${f.name}', ${f.amount || 100}, '${f.unit || 'g'}')" title="${f.kcal}kcal/${f.amount}${f.unit}${reasons}">
-                                    ${f.name} <small>${f.kcal}</small>
+                                const idx = foodIndex++;
+                                window._mealFoods.push(f);
+                                const reasons = (f._reasons && f._reasons.length > 0) ? ` [${escapeHtml(f._reasons.join(', '))}]` : '';
+                                const title = `${escapeHtml(f.kcal)}kcal/${escapeHtml(f.amount)}${escapeHtml(f.unit)}${reasons}`;
+                                return `<span class="food-chip" onclick="quickAddFood(${idx})" title="${title}">
+                                    ${escapeHtml(f.name)} <small>${escapeHtml(f.kcal)}</small>
                                 </span>`;
                             }).join('')}
                         </div>
@@ -377,29 +416,29 @@ async function loadDailyPlan() {
         document.getElementById('exerciseFocus').textContent = exercise.focus;
         const exList = document.getElementById('exerciseList');
         exList.innerHTML = exercise.recommended.map((ex, i) => {
-            const reasons = (ex._reasons && ex._reasons.length > 0) ? ` · ${ex._reasons.join('、')}` : '';
+            const reasons = (ex._reasons && ex._reasons.length > 0) ? ` · ${escapeHtml(ex._reasons.join('、'))}` : '';
             return `
             <div class="exercise-item">
                 <div class="exercise-num">${i + 1}</div>
                 <div class="exercise-info">
-                    <div class="exercise-name">${ex.name}</div>
-                    <div class="exercise-note">${ex.duration} · ${ex.note || ''}${reasons}</div>
+                    <div class="exercise-name">${escapeHtml(ex.name)}</div>
+                    <div class="exercise-note">${escapeHtml(ex.duration)} · ${escapeHtml(ex.note || '')}${reasons}</div>
                 </div>
-                <div class="exercise-kcal">${ex.est_kcal ? ex.est_kcal + ' kcal' : ''}</div>
+                <div class="exercise-kcal">${ex.est_kcal ? escapeHtml(ex.est_kcal) + ' kcal' : ''}</div>
             </div>
         `;
         }).join('');
 
         const avoidDiv = document.getElementById('exerciseAvoid');
         if (exercise.avoid && exercise.avoid.length > 0) {
-            avoidDiv.innerHTML = `<strong>⚠️ 避免：</strong>${exercise.avoid.join('、')}<br><small style="color:var(--text-muted)">${exercise.note || ''}</small>`;
+            avoidDiv.innerHTML = `<strong>⚠️ 避免：</strong>${escapeHtml(exercise.avoid.join('、'))}<br><small style="color:var(--text-muted)">${escapeHtml(exercise.note || '')}</small>`;
         } else {
-            avoidDiv.innerHTML = `<small style="color:var(--text-muted)">${exercise.note || ''}</small>`;
+            avoidDiv.innerHTML = `<small style="color:var(--text-muted)">${escapeHtml(exercise.note || '')}</small>`;
         }
 
         // 个性化调整
         const adj = plan.feedback_adjustments;
-        let adjHtml = (adj.adjustments || []).map(a => `<li>${a}</li>`).join('');
+        let adjHtml = (adj.adjustments || []).map(a => `<li>${escapeHtml(a)}</li>`).join('');
         if (diet._preference_applied) {
             adjHtml += `<li>🧠 偏好学习已启用：推荐基于你的历史记录智能排序</li>`;
         }
@@ -419,7 +458,7 @@ async function loadDailyPlan() {
 async function loadDailySummary() {
     try {
         const data = await apiGet('/api/daily-summary');
-        if (!data.success) return;
+        if (!data || !data.success) return;
 
         const s = data.data;
         document.getElementById('intakeKcal').textContent = Math.round(s.intake_kcal);
@@ -429,7 +468,7 @@ async function loadDailySummary() {
 
         // 营养素进度
         const plan = await apiGet('/api/plan');
-        if (plan.success) {
+        if (plan && plan.success) {
             const macros = plan.data.diet.macros;
             updateMacroBars(s.protein, s.fat, s.carbs, macros.protein, macros.fat, macros.carbs);
         }
@@ -475,8 +514,8 @@ async function loadFoodLogs() {
             <div class="log-item">
                 <div class="log-icon">${mealIcons[log.meal_type] || '🍽️'}</div>
                 <div class="log-info">
-                    <div class="log-name">${log.food_name}</div>
-                    <div class="log-meta">${mealNames[log.meal_type] || ''} · ${log.amount}${log.unit} · ${Math.round(log.kcal)} kcal</div>
+                    <div class="log-name">${escapeHtml(log.food_name)}</div>
+                    <div class="log-meta">${mealNames[log.meal_type] || ''} · ${escapeHtml(log.amount)}${escapeHtml(log.unit)} · ${Math.round(log.kcal)} kcal</div>
                 </div>
                 <div class="log-kcal">${Math.round(log.kcal)}</div>
                 <div class="log-actions">
@@ -515,8 +554,8 @@ async function loadExerciseLogs() {
             <div class="log-item">
                 <div class="log-icon">🏃</div>
                 <div class="log-info">
-                    <div class="log-name">${log.exercise_name}</div>
-                    <div class="log-meta">${log.duration_min} 分钟 · ${log.intensity === 'low' ? '低' : log.intensity === 'high' ? '高' : '中'}强度 · ${Math.round(log.calories_burned)} kcal</div>
+                    <div class="log-name">${escapeHtml(log.exercise_name)}</div>
+                    <div class="log-meta">${escapeHtml(log.duration_min)} 分钟 · ${log.intensity === 'low' ? '低' : log.intensity === 'high' ? '高' : '中'}强度 · ${Math.round(log.calories_burned)} kcal</div>
                 </div>
                 <div class="log-kcal">${Math.round(log.calories_burned)}</div>
                 <div class="log-actions">
@@ -554,34 +593,38 @@ async function searchFoods(keyword) {
     clearTimeout(foodSearchTimer);
     foodSearchTimer = setTimeout(async () => {
         const data = await apiGet(`/api/foods/search?q=${encodeURIComponent(keyword)}`);
-        if (!data.success || data.data.length === 0) {
+        if (!data || !data.success || !data.data || data.data.length === 0) {
             resultsDiv.innerHTML = '<div class="search-result-item"><span class="search-result-name">未找到匹配食物</span></div>';
             resultsDiv.classList.add('active');
             return;
         }
 
-        resultsDiv.innerHTML = data.data.map(f => `
-            <div class="search-result-item" onclick="selectFood('${f.name}', ${f.amount}, '${f.unit}', ${f.kcal})">
+        // 存下结果，用索引选取（避免把名称拼进 onclick）
+        window._lastFoodResults = data.data;
+        resultsDiv.innerHTML = data.data.map((f, i) => `
+            <div class="search-result-item" onclick="selectFood(${i})">
                 <div>
-                    <div class="search-result-name">${f.name}</div>
-                    <div class="search-result-info">${f.category} · ${f.amount}${f.unit} · ${f.protein}g蛋白 ${f.fat}g脂肪 ${f.carbs}g碳水</div>
+                    <div class="search-result-name">${escapeHtml(f.name)}</div>
+                    <div class="search-result-info">${escapeHtml(f.category)} · ${escapeHtml(f.amount)}${escapeHtml(f.unit)} · ${escapeHtml(f.protein)}g蛋白 ${escapeHtml(f.fat)}g脂肪 ${escapeHtml(f.carbs)}g碳水</div>
                 </div>
-                <div class="search-result-kcal">${f.kcal} kcal</div>
+                <div class="search-result-kcal">${escapeHtml(f.kcal)} kcal</div>
             </div>
         `).join('');
         resultsDiv.classList.add('active');
     }, 300);
 }
 
-function selectFood(name, amount, unit, kcal) {
-    document.getElementById('foodName').value = name;
-    document.getElementById('foodAmount').value = amount;
-    document.getElementById('foodUnit').value = unit;
+function selectFood(index) {
+    const f = (window._lastFoodResults || [])[index];
+    if (!f) return;
+    document.getElementById('foodName').value = f.name;
+    document.getElementById('foodAmount').value = f.amount;
+    document.getElementById('foodUnit').value = f.unit;
     document.getElementById('foodSearchResults').classList.remove('active');
-    selectedFood = { name, amount, unit, kcal };
+    selectedFood = { name: f.name, amount: f.amount, unit: f.unit, kcal: f.kcal };
 
     // 检查是否在数据库中
-    if (!name) {
+    if (!f.name) {
         document.getElementById('customKcalRow').style.display = 'block';
     } else {
         document.getElementById('customKcalRow').style.display = 'none';
@@ -600,17 +643,18 @@ async function searchExercises(keyword) {
     clearTimeout(exerciseSearchTimer);
     exerciseSearchTimer = setTimeout(async () => {
         const data = await apiGet(`/api/exercises/search?q=${encodeURIComponent(keyword)}`);
-        if (!data.success || data.data.length === 0) {
+        if (!data || !data.success || !data.data || data.data.length === 0) {
             resultsDiv.innerHTML = '<div class="search-result-item"><span class="search-result-name">未找到匹配运动</span></div>';
             resultsDiv.classList.add('active');
             return;
         }
 
-        resultsDiv.innerHTML = data.data.map(e => `
-            <div class="search-result-item" onclick="selectExercise('${e.name}')">
+        window._lastExerciseResults = data.data;
+        resultsDiv.innerHTML = data.data.map((e, i) => `
+            <div class="search-result-item" onclick="selectExercise(${i})">
                 <div>
-                    <div class="search-result-name">${e.name}</div>
-                    <div class="search-result-info">${e.category} · MET ${e.met}</div>
+                    <div class="search-result-name">${escapeHtml(e.name)}</div>
+                    <div class="search-result-info">${escapeHtml(e.category)} · MET ${escapeHtml(e.met)}</div>
                 </div>
             </div>
         `).join('');
@@ -618,8 +662,10 @@ async function searchExercises(keyword) {
     }, 300);
 }
 
-function selectExercise(name) {
-    document.getElementById('exerciseName').value = name;
+function selectExercise(index) {
+    const e = (window._lastExerciseResults || [])[index];
+    if (!e) return;
+    document.getElementById('exerciseName').value = e.name;
     document.getElementById('exerciseSearchResults').classList.remove('active');
 }
 
@@ -662,6 +708,11 @@ function closeModal(id) {
         document.getElementById('bodyThigh').value = '';
         document.getElementById('bodyCalf').value = '';
     }
+    if (id === 'addMarkerModal') {
+        // 关闭即退出编辑模式，避免下次点击地图仍走“重新选点”逻辑
+        editingMarkerId = null;
+        document.getElementById('markerEditId').value = '';
+    }
 }
 
 // 打开记录弹窗（HTML onclick 引用，需显式定义）
@@ -697,6 +748,7 @@ async function submitFoodLog() {
     };
 
     const result = await apiPost('/api/food-logs', data);
+    if (!result) return;
     if (result.success) {
         showToast(`已记录：${name} ${Math.round(result.data.kcal)} kcal`);
         closeModal('addFoodModal');
@@ -722,6 +774,7 @@ async function submitExerciseLog() {
     };
 
     const result = await apiPost('/api/exercise-logs', data);
+    if (!result) return;
     if (result.success) {
         showToast(`已记录：${name} 消耗 ${Math.round(result.data.calories_burned)} kcal`);
         closeModal('addExerciseModal');
@@ -732,11 +785,13 @@ async function submitExerciseLog() {
     }
 }
 
-// 快速添加推荐食物
-function quickAddFood(name, amount, unit) {
-    document.getElementById('foodName').value = name;
-    document.getElementById('foodAmount').value = amount;
-    document.getElementById('foodUnit').value = unit;
+// 快速添加推荐食物（按索引取，避免名称拼接注入）
+function quickAddFood(index) {
+    const f = (window._mealFoods || [])[index];
+    if (!f) return;
+    document.getElementById('foodName').value = f.name;
+    document.getElementById('foodAmount').value = f.amount || 100;
+    document.getElementById('foodUnit').value = f.unit || 'g';
     submitFoodLog();
 }
 
@@ -785,9 +840,9 @@ function showRecognitionResult(recognition) {
     if (foods.length > 0) {
         foodsDiv.innerHTML = foods.map((f, i) => `
             <div class="ai-food-item">
-                <span class="ai-food-name">${f.name}</span>
-                <span class="ai-food-portion">${f.portion || f.amount + (f.unit || 'g')}</span>
-                <span class="ai-food-kcal">${f.calories} kcal</span>
+                <span class="ai-food-name">${escapeHtml(f.name)}</span>
+                <span class="ai-food-portion">${escapeHtml(f.portion || (f.amount + (f.unit || 'g')))}</span>
+                <span class="ai-food-kcal">${escapeHtml(f.calories)} kcal</span>
                 <button class="ai-food-add" onclick="addRecognizedFood(${i})">+ 添加</button>
             </div>
         `).join('');
@@ -830,7 +885,7 @@ let historyChart = null;
 async function loadHistory(days = 7) {
     try {
         const data = await apiGet(`/api/history?days=${days}`);
-        if (!data.success) return;
+        if (!data || !data.success) return;
 
         const ctx = document.getElementById('historyChart').getContext('2d');
 
@@ -905,12 +960,12 @@ async function loadBodyLogs() {
 
         list.innerHTML = data.data.slice(0, 10).map(log => `
             <div class="body-log-item">
-                <div class="body-log-date">${log.date}</div>
+                <div class="body-log-date">${escapeHtml(log.date)}</div>
                 <div class="body-log-values">
-                    ${log.weight_kg ? `<span>⚖️ ${log.weight_kg}kg</span>` : ''}
-                    ${log.body_fat_pct ? `<span>📊 ${log.body_fat_pct}%</span>` : ''}
-                    ${log.waist_cm ? `<span>📏 腰 ${log.waist_cm}</span>` : ''}
-                    ${log.thigh_cm ? `<span>🦵 腿 ${log.thigh_cm}</span>` : ''}
+                    ${log.weight_kg ? `<span>⚖️ ${escapeHtml(log.weight_kg)}kg</span>` : ''}
+                    ${log.body_fat_pct ? `<span>📊 ${escapeHtml(log.body_fat_pct)}%</span>` : ''}
+                    ${log.waist_cm ? `<span>📏 腰 ${escapeHtml(log.waist_cm)}</span>` : ''}
+                    ${log.thigh_cm ? `<span>🦵 腿 ${escapeHtml(log.thigh_cm)}</span>` : ''}
                 </div>
             </div>
         `).join('');
@@ -920,16 +975,34 @@ async function loadBodyLogs() {
 }
 
 async function submitBodyLog() {
-    const data = {
-        date: today(),
-        weight_kg: parseFloat(document.getElementById('bodyWeight').value) || null,
-        body_fat_pct: parseFloat(document.getElementById('bodyFat').value) || null,
-        waist_cm: parseFloat(document.getElementById('bodyWaist').value) || null,
-        thigh_cm: parseFloat(document.getElementById('bodyThigh').value) || null,
-        calf_cm: parseFloat(document.getElementById('bodyCalf').value) || null,
-    };
+    // 数值校验：空值允许，但填了必须是合理正数
+    const fields = [
+        { key: 'weight_kg', id: 'bodyWeight', low: 25, high: 300 },
+        { key: 'body_fat_pct', id: 'bodyFat', low: 3, high: 70 },
+        { key: 'waist_cm', id: 'bodyWaist', low: 40, high: 200 },
+        { key: 'thigh_cm', id: 'bodyThigh', low: 25, high: 120 },
+        { key: 'calf_cm', id: 'bodyCalf', low: 15, high: 100 },
+    ];
+    const data = { date: today() };
+    let hasValue = false;
+    for (const { key, id, low, high } of fields) {
+        const raw = document.getElementById(id).value.trim();
+        if (raw === '') { data[key] = null; continue; }
+        const v = parseFloat(raw);
+        if (isNaN(v) || v <= 0) {
+            showToast('请填写有效的数值（大于 0）', 'error');
+            return;
+        }
+        data[key] = Math.max(low, Math.min(high, v));
+        hasValue = true;
+    }
+    if (!hasValue) {
+        showToast('请至少填写一项身体数据', 'error');
+        return;
+    }
 
     const result = await apiPost('/api/body-logs', data);
+    if (!result) return;
     if (result.success) {
         showToast('体重数据已记录');
         closeModal('bodyLogModal');
@@ -946,7 +1019,7 @@ async function submitBodyLog() {
 async function loadProfile() {
     try {
         const data = await apiGet('/api/profile');
-        if (!data.success) return;
+        if (!data || !data.success) return;
 
         const p = data.data;
         const card = document.getElementById('profileCard');
@@ -1019,56 +1092,56 @@ async function loadProfile() {
             <div class="form-row">
                 <div class="form-group">
                     <label>身高 (cm)</label>
-                    <input type="number" step="0.5" id="editHeight" value="${p.height_cm}">
+                    <input type="number" step="0.5" id="editHeight" value="${escapeHtml(p.height_cm)}">
                 </div>
                 <div class="form-group">
                     <label>体重 (kg)</label>
-                    <input type="number" step="0.1" id="editWeight" value="${p.weight_kg}">
+                    <input type="number" step="0.1" id="editWeight" value="${escapeHtml(p.weight_kg)}">
                 </div>
             </div>
             <div class="form-row">
                 <div class="form-group">
                     <label>体脂率 (%)</label>
-                    <input type="number" step="0.1" id="editBodyFat" value="${p.body_fat_pct}">
+                    <input type="number" step="0.1" id="editBodyFat" value="${escapeHtml(p.body_fat_pct)}">
                 </div>
                 <div class="form-group">
                     <label>目标体脂 (%)</label>
-                    <input type="number" step="0.5" id="editTargetBF" value="${p.target_body_fat_pct}">
+                    <input type="number" step="0.5" id="editTargetBF" value="${escapeHtml(p.target_body_fat_pct)}">
                 </div>
             </div>
             <div class="form-row">
                 <div class="form-group">
                     <label>腰围 (cm)</label>
-                    <input type="number" step="0.5" id="editWaist" value="${p.waist_cm}">
+                    <input type="number" step="0.5" id="editWaist" value="${escapeHtml(p.waist_cm)}">
                 </div>
                 <div class="form-group">
                     <label>目标腰围 (cm)</label>
-                    <input type="number" step="0.5" id="editTargetWaist" value="${p.target_waist_cm}">
+                    <input type="number" step="0.5" id="editTargetWaist" value="${escapeHtml(p.target_waist_cm)}">
                 </div>
             </div>
             <div class="form-row">
                 <div class="form-group">
                     <label>大腿围 (cm)</label>
-                    <input type="number" step="0.5" id="editThigh" value="${p.thigh_cm}">
+                    <input type="number" step="0.5" id="editThigh" value="${escapeHtml(p.thigh_cm)}">
                 </div>
                 <div class="form-group">
                     <label>小腿围 (cm)</label>
-                    <input type="number" step="0.5" id="editCalf" value="${p.calf_cm}">
+                    <input type="number" step="0.5" id="editCalf" value="${escapeHtml(p.calf_cm)}">
                 </div>
             </div>
             <div class="form-row">
                 <div class="form-group">
                     <label>周期长度 (天)</label>
-                    <input type="number" id="editCycleLength" value="${p.cycle_length}">
+                    <input type="number" id="editCycleLength" value="${escapeHtml(p.cycle_length)}">
                 </div>
                 <div class="form-group">
                     <label>经期长度 (天)</label>
-                    <input type="number" id="editPeriodLength" value="${p.period_length}">
+                    <input type="number" id="editPeriodLength" value="${escapeHtml(p.period_length)}">
                 </div>
             </div>
             <div class="form-group">
                 <label>上次月经开始日期</label>
-                <input type="date" id="editLastPeriod" value="${p.last_period_start || ''}">
+                <input type="date" id="editLastPeriod" value="${escapeHtml(p.last_period_start || '')}">
             </div>
             <div class="form-group">
                 <label>活动水平（用于推算 TDEE）</label>
@@ -1093,9 +1166,21 @@ function openEditProfileModal() {
 }
 
 async function submitProfile() {
+    // 必填数值校验：身高/体重必须为有效正数
+    const height = parseFloat(document.getElementById('editHeight').value);
+    const weight = parseFloat(document.getElementById('editWeight').value);
+    if (isNaN(height) || height <= 0) {
+        showToast('请填写有效的身高', 'error');
+        return;
+    }
+    if (isNaN(weight) || weight <= 0) {
+        showToast('请填写有效的体重', 'error');
+        return;
+    }
+
     const data = {
-        height_cm: parseFloat(document.getElementById('editHeight').value),
-        weight_kg: parseFloat(document.getElementById('editWeight').value),
+        height_cm: height,
+        weight_kg: weight,
         body_fat_pct: parseFloat(document.getElementById('editBodyFat').value),
         target_body_fat_pct: parseFloat(document.getElementById('editTargetBF').value),
         waist_cm: parseFloat(document.getElementById('editWaist').value),
@@ -1109,6 +1194,7 @@ async function submitProfile() {
     };
 
     const result = await apiPut('/api/profile', data);
+    if (!result) return;
     if (result.success) {
         showToast('档案已更新');
         closeModal('editProfileModal');
@@ -1136,6 +1222,7 @@ async function submitPeriod() {
     };
 
     const result = await apiPost('/api/period', data);
+    if (!result) return;
     if (result.success) {
         showToast('经期已记录');
         closeModal('periodModal');
@@ -1151,7 +1238,7 @@ async function submitPeriod() {
 async function openVisionConfigModal() {
     openModal('visionConfigModal');
     const data = await apiGet('/api/vision-config');
-    if (!data.success) return;
+    if (!data || !data.success) return;
 
     const cfg = data.data;
     const statusDiv = document.getElementById('visionStatus');
@@ -1196,6 +1283,7 @@ async function saveVisionConfig() {
     }
 
     const result = await apiPut('/api/vision-config', data);
+    if (!result) return;
     if (result.success) {
         showToast('视觉识别配置已保存');
         closeModal('visionConfigModal');
@@ -1206,6 +1294,7 @@ async function saveVisionConfig() {
 
 async function testVisionConfig() {
     const result = await apiPost('/api/vision-test', {});
+    if (!result) return;
     if (result.success) {
         const data = result.data;
         if (data.configured) {
@@ -1222,7 +1311,7 @@ async function testVisionConfig() {
 async function openPreferenceModal() {
     openModal('preferenceModal');
     const data = await apiGet('/api/preferences');
-    if (!data.success) return;
+    if (!data || !data.success) return;
 
     const summary = data.data.summary;
     const suggestions = data.data.suggestions;
@@ -1351,7 +1440,7 @@ function setupSearchSelect() {
 async function loadLoveCalendar() {
     try {
         const data = await apiGet('/api/love-calendar');
-        if (!data.success) return;
+        if (!data || !data.success) return;
 
         const container = document.getElementById('loveCalendarContainer');
         if (!data.data) {
@@ -1366,7 +1455,7 @@ async function loadLoveCalendar() {
                 <div class="love-hero-title">我们已经在一起</div>
                 <div class="love-hero-days">${cal.days_together}</div>
                 <div class="love-hero-unit">天</div>
-                <div class="love-hero-names">❤️ ${cal.partner_name} ❤️</div>
+                <div class="love-hero-names">❤️ ${escapeHtml(cal.partner_name)} ❤️</div>
                 <div class="love-hero-date">始于 ${cal.anniversary_date}</div>
             </div>
 
@@ -1435,7 +1524,7 @@ function renderLoveCalendar(date, anniversaryDateStr) {
 
     const annivDate = anniversaryDateStr ? new Date(anniversaryDateStr) : null;
     const today = new Date();
-    const todayStr = today.toISOString().split('T')[0];
+    const todayStr = formatDate(today);
 
     let html = '';
 
@@ -1447,7 +1536,7 @@ function renderLoveCalendar(date, anniversaryDateStr) {
     // 当月
     for (let d = 1; d <= daysInMonth; d++) {
         const currentDate = new Date(year, month, d);
-        const dateStr = currentDate.toISOString().split('T')[0];
+        const dateStr = formatDate(currentDate);
         let cls = 'love-calendar-day';
         if (dateStr === todayStr) cls += ' today';
         if (annivDate && currentDate.getDate() === annivDate.getDate() && currentDate.getMonth() === annivDate.getMonth()) {
@@ -1493,6 +1582,7 @@ async function submitLoveCalendar() {
         anniversary_date: anniversaryDate,
         note: note || null,
     });
+    if (!result) return;
 
     if (result.success) {
         showToast('恋爱日历已保存 ❤️');
@@ -1511,6 +1601,7 @@ let currentMapType = 'beijing';
 let mapMarkers = [];
 let mapClickLatLng = null;
 let selectedEmoji = '📍';
+let editingMarkerId = null;  // 非 null 表示正在编辑该标记
 
 const MAP_CONFIGS = {
     beijing: {
@@ -1544,12 +1635,19 @@ function initLeafletMap() {
         maxZoom: 18,
     }).addTo(leafletMap);
 
-    leafletMap.on('click', function(e) {
-        mapClickLatLng = e.latlng;
-        document.getElementById('markerLat').value = e.latlng.lat.toFixed(6);
-        document.getElementById('markerLng').value = e.latlng.lng.toFixed(6);
-        openAddMarkerModal();
-    });
+    leafletMap.on('click', onMapClick);
+}
+
+// 地图点击：编辑模式下重新选点，否则打开新增弹窗
+function onMapClick(e) {
+    mapClickLatLng = e.latlng;
+    document.getElementById('markerLat').value = e.latlng.lat.toFixed(6);
+    document.getElementById('markerLng').value = e.latlng.lng.toFixed(6);
+    if (editingMarkerId) {
+        updateMarkerPosText();
+        return;
+    }
+    openAddMarkerModal();
 }
 
 function switchMapType(type) {
@@ -1580,12 +1678,7 @@ function switchMapType(type) {
         maxZoom: 18,
     }).addTo(leafletMap);
 
-    leafletMap.on('click', function(e) {
-        mapClickLatLng = e.latlng;
-        document.getElementById('markerLat').value = e.latlng.lat.toFixed(6);
-        document.getElementById('markerLng').value = e.latlng.lng.toFixed(6);
-        openAddMarkerModal();
-    });
+    leafletMap.on('click', onMapClick);
 
     loadMarkers(type);
 }
@@ -1593,9 +1686,9 @@ function switchMapType(type) {
 async function loadMarkers(type) {
     try {
         const data = await apiGet(`/api/map-markers?type=${type}`);
-        if (!data.success) return;
+        if (!data || !data.success) return;
 
-        mapMarkers = data.data;
+        mapMarkers = Array.isArray(data.data) ? data.data : [];
 
         // 清除已有标记
         if (leafletMap) {
@@ -1609,10 +1702,15 @@ async function loadMarkers(type) {
         // 添加标记到地图
         mapMarkers.forEach(m => {
             const marker = L.marker([m.lat, m.lng]).addTo(leafletMap);
+            const visit = m.visit_date ? `<div class="popup-note">📅 ${escapeHtml(m.visit_date)}</div>` : '';
             marker.bindPopup(`
-                <div class="popup-title">${m.emoji} ${m.name}</div>
-                ${m.note ? `<div class="popup-note">${m.note}</div>` : ''}
-                <div class="popup-delete" onclick="deleteMarker(${m.id})">删除标记</div>
+                <div class="popup-title">${escapeHtml(m.emoji || '📍')} ${escapeHtml(m.name)}</div>
+                ${m.note ? `<div class="popup-note">${escapeHtml(m.note)}</div>` : ''}
+                ${visit}
+                <div class="popup-actions">
+                    <span class="popup-edit" onclick="openEditMarkerModal(${m.id})">编辑</span>
+                    <span class="popup-delete" onclick="deleteMarker(${m.id})">删除</span>
+                </div>
             `);
         });
 
@@ -1635,24 +1733,62 @@ function renderMarkerList(markers) {
 
     list.innerHTML = markers.map(m => `
         <div class="marker-item">
-            <div class="marker-emoji">${m.emoji || '📍'}</div>
+            <div class="marker-emoji">${escapeHtml(m.emoji || '📍')}</div>
             <div class="marker-info">
-                <div class="marker-name">${m.name}</div>
-                ${m.note ? `<div class="marker-note">${m.note}</div>` : ''}
+                <div class="marker-name">${escapeHtml(m.name)}</div>
+                ${m.visit_date ? `<div class="marker-note">📅 ${escapeHtml(m.visit_date)}</div>` : ''}
+                ${m.note ? `<div class="marker-note">${escapeHtml(m.note)}</div>` : ''}
             </div>
+            <button class="marker-edit" onclick="openEditMarkerModal(${m.id})" title="编辑">✏️</button>
             <button class="marker-delete" onclick="deleteMarker(${m.id})" title="删除">✕</button>
         </div>
     `).join('');
 }
 
 function openAddMarkerModal() {
+    editingMarkerId = null;
+    document.getElementById('markerModalTitle').textContent = '📍 添加标记';
+    document.getElementById('markerSubmitBtn').textContent = '添加';
     document.getElementById('markerName').value = '';
     document.getElementById('markerNote').value = '';
+    document.getElementById('markerVisitDate').value = today();
+    document.getElementById('markerPosGroup').style.display = 'none';
+    document.getElementById('markerEditId').value = '';
     selectedEmoji = '📍';
     document.querySelectorAll('.emoji-option').forEach(el => {
         el.classList.toggle('selected', el.dataset.emoji === '📍');
     });
     openModal('addMarkerModal');
+}
+
+function openEditMarkerModal(markerId) {
+    const m = (mapMarkers || []).find(x => x.id === markerId);
+    if (!m) {
+        showToast('标记不存在或已删除', 'error');
+        return;
+    }
+    editingMarkerId = markerId;
+    document.getElementById('markerModalTitle').textContent = '✏️ 编辑标记';
+    document.getElementById('markerSubmitBtn').textContent = '保存';
+    document.getElementById('markerName').value = m.name;
+    document.getElementById('markerNote').value = m.note || '';
+    document.getElementById('markerVisitDate').value = m.visit_date || '';
+    document.getElementById('markerLat').value = m.lat;
+    document.getElementById('markerLng').value = m.lng;
+    document.getElementById('markerEditId').value = m.id;
+    document.getElementById('markerPosGroup').style.display = '';
+    updateMarkerPosText();
+    selectedEmoji = m.emoji || '📍';
+    document.querySelectorAll('.emoji-option').forEach(el => {
+        el.classList.toggle('selected', el.dataset.emoji === selectedEmoji);
+    });
+    openModal('addMarkerModal');
+}
+
+function updateMarkerPosText() {
+    const lat = document.getElementById('markerLat').value;
+    const lng = document.getElementById('markerLng').value;
+    document.getElementById('markerPosText').value = (lat && lng) ? `${lat}, ${lng}` : '';
 }
 
 // Emoji 选择器事件
@@ -1668,6 +1804,7 @@ document.addEventListener('click', function(e) {
 async function submitMapMarker() {
     const name = document.getElementById('markerName').value.trim();
     const note = document.getElementById('markerNote').value.trim();
+    const visitDate = document.getElementById('markerVisitDate').value || null;
     const lat = parseFloat(document.getElementById('markerLat').value);
     const lng = parseFloat(document.getElementById('markerLng').value);
 
@@ -1680,29 +1817,42 @@ async function submitMapMarker() {
         return;
     }
 
-    const result = await apiPost('/api/map-markers', {
-        map_type: currentMapType,
+    const payload = {
         lat,
         lng,
         name,
         note: note || null,
         emoji: selectedEmoji,
-    });
+        visit_date: visitDate,
+    };
+
+    let result;
+    if (editingMarkerId) {
+        result = await apiPut(`/api/map-markers/${editingMarkerId}`, payload);
+    } else {
+        payload.map_type = currentMapType;
+        result = await apiPost('/api/map-markers', payload);
+    }
+
+    if (!result) return;  // 会话失效已跳转
 
     if (result.success) {
-        showToast('标记已添加 📍');
+        showToast(editingMarkerId ? '标记已更新' : '标记已添加 📍');
         closeModal('addMarkerModal');
         loadMarkers(currentMapType);
     } else {
-        showToast(result.error || '添加失败', 'error');
+        showToast(result.error || '保存失败', 'error');
     }
 }
 
 async function deleteMarker(markerId) {
     if (!confirm('确定删除这个标记吗？')) return;
     const result = await apiDelete(`/api/map-markers/${markerId}`);
+    if (!result) return;
     if (result.success) {
         showToast('标记已删除');
         loadMarkers(currentMapType);
+    } else {
+        showToast(result.error || '删除失败', 'error');
     }
 }

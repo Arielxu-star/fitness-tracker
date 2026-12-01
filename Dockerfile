@@ -12,6 +12,7 @@ COPY . .
 # 持久化路径（Railway Volume 挂载在 /app/data）
 ENV DATABASE_PATH=/app/data/fitness.db
 ENV UPLOAD_DIR=/app/data/uploads
+ENV DATA_DIR=/app/data
 RUN mkdir -p /app/data/uploads
 
 # 暴露端口

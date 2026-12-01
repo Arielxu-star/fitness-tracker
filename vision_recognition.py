@@ -12,7 +12,9 @@ from datetime import datetime
 import requests
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
+# 数据目录：优先 DATA_DIR 环境变量（生产挂载卷），回退到应用目录
+DATA_DIR = os.environ.get("DATA_DIR") or BASE_DIR
+CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
 
 
 # ============================================================
@@ -65,7 +67,8 @@ def load_config():
 
 
 def save_config(cfg):
-    """保存配置到文件"""
+    """保存配置到文件（目录不存在则创建）"""
+    os.makedirs(os.path.dirname(os.path.abspath(CONFIG_PATH)), exist_ok=True)
     with open(CONFIG_PATH, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=4)
 

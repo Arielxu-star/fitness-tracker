@@ -222,7 +222,9 @@ CREATE TABLE IF NOT EXISTS map_markers (
     name TEXT NOT NULL,
     note TEXT,
     emoji TEXT DEFAULT '📍',
+    visit_date DATE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id)
 );
 """
@@ -327,6 +329,22 @@ def _migrate_legacy(conn):
 
     # 旧版 daily_feedback 的 UNIQUE 约束可能只有 date，需要迁移
     # SQLite 不支持修改约束，如果旧数据有重复就保留
+
+    # map_markers 后续新增字段：visit_date（到访日期）、updated_at（修改时间）
+    # 注意：SQLite 在表中已有数据行时，不允许 ADD COLUMN 使用非恒定默认值
+    # （如 CURRENT_TIMESTAMP），会报 "Cannot add a column with non-constant
+    # default"。因此迁移时用普通 TIMESTAMP（可为 NULL），
+    # 写入时间由 update_map_marker 显式赋值。
+    mm_cols = [r["name"] for r in conn.execute("PRAGMA table_info(map_markers)").fetchall()]
+    for col, ddl in (("visit_date", "DATE"),
+                     ("updated_at", "TIMESTAMP")):
+        if col not in mm_cols:
+            try:
+                conn.execute(f"ALTER TABLE map_markers ADD COLUMN {col} {ddl}")
+            except sqlite3.OperationalError as e:
+                # 只有"列已存在"才算正常，其他错误必须抛出，避免静默漏迁移
+                if "duplicate column name" not in str(e).lower():
+                    raise
 
 
 # ============================================================
@@ -491,7 +509,21 @@ def get_profile_by_user(user_id):
     return query_one("SELECT * FROM profile WHERE user_id=?", (user_id,))
 
 
+# profile 表允许写入的列（防止通过构造 key 进行 SQL 注入）
+PROFILE_COLUMNS = {
+    "name", "gender", "age", "height_cm", "weight_kg", "body_fat_pct",
+    "waist_cm", "thigh_cm", "calf_cm", "target_body_fat_pct",
+    "target_waist_cm", "target_thigh_cm", "target_calf_cm",
+    "cycle_length", "period_length", "last_period_start",
+    "activity_level", "tdee",
+}
+
+
 def update_profile(user_id, updates):
+    if not updates:
+        return
+    # 过滤非法列名，只保留白名单内的字段
+    updates = {k: v for k, v in updates.items() if k in PROFILE_COLUMNS}
     if not updates:
         return
     set_clause = ", ".join(f"{k}=?" for k in updates)
@@ -616,12 +648,44 @@ def get_map_markers(user_id, map_type):
     )
 
 
-def add_map_marker(user_id, map_type, lat, lng, name, note=None, emoji='📍'):
+def add_map_marker(user_id, map_type, lat, lng, name, note=None, emoji='📍', visit_date=None):
     return execute(
-        """INSERT INTO map_markers (user_id, map_type, lat, lng, name, note, emoji)
-           VALUES (?,?,?,?,?,?,?)""",
-        (user_id, map_type, lat, lng, name, note, emoji)
+        """INSERT INTO map_markers (user_id, map_type, lat, lng, name, note, emoji, visit_date)
+           VALUES (?,?,?,?,?,?,?,?)""",
+        (user_id, map_type, lat, lng, name, note, emoji, visit_date)
     )
+
+
+def get_map_marker(marker_id, user_id):
+    """获取单个标记（仅本人可见）"""
+    return query_one(
+        "SELECT * FROM map_markers WHERE id=? AND user_id=?", (marker_id, user_id)
+    )
+
+
+# map_markers 允许更新的列
+MAP_MARKER_COLUMNS = {"name", "note", "emoji", "lat", "lng", "visit_date"}
+
+
+def update_map_marker(marker_id, user_id, updates):
+    """更新标记，仅本人可改。返回是否命中记录。"""
+    if not updates:
+        return False
+    updates = {k: v for k, v in updates.items() if k in MAP_MARKER_COLUMNS}
+    if not updates:
+        return False
+    set_clause = ", ".join(f"{k}=?" for k in updates)
+    values = list(updates.values()) + [marker_id, user_id]
+    conn = get_conn()
+    cur = conn.execute(
+        f"UPDATE map_markers SET {set_clause}, updated_at=CURRENT_TIMESTAMP "
+        f"WHERE id=? AND user_id=?",
+        values
+    )
+    conn.commit()
+    rowcount = cur.rowcount
+    conn.close()
+    return rowcount > 0
 
 
 def delete_map_marker(marker_id, user_id):
