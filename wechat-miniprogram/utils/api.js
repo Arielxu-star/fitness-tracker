@@ -12,11 +12,13 @@ function request(options) {
       url: getBaseUrl() + options.url,
       method: options.method || 'GET',
       data: options.data || {},
+      timeout: 30000,
       header: {
         'Content-Type': 'application/json',
         'Authorization': app.globalData.token ? 'Bearer ' + app.globalData.token : ''
       },
       success: function(res) {
+        console.log('请求成功:', options.url, res.statusCode, res.data);
         if (res.statusCode === 200) {
           resolve(res.data);
         } else if (res.statusCode === 401) {
@@ -28,7 +30,8 @@ function request(options) {
         }
       },
       fail: function(err) {
-        wx.showToast({ title: '网络错误', icon: 'none' });
+        console.error('网络请求失败:', err);
+        wx.showToast({ title: '网络错误: ' + (err.errMsg || ''), icon: 'none', duration: 5000 });
         reject(err);
       }
     });
