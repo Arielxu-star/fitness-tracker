@@ -1,0 +1,35 @@
+.git
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.venv/
+venv/
+ENV/
+env/
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+# 本地数据库不打包（生产用挂载卷）
+fitness.db
+*.db
+# 上传文件不打包
+uploads/*
+# 打包产物
+*.zip
+# Python 缓存
+__pycache__

@@ -9,7 +9,8 @@ from data import FOODS, EXERCISES
 from werkzeug.security import generate_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE_DIR, "fitness.db")
+# 数据库路径：优先读环境变量 DATABASE_PATH（生产环境挂载 Railway Volume 实现持久化）
+DB_PATH = os.environ.get("DATABASE_PATH") or os.path.join(BASE_DIR, "fitness.db")
 
 SCHEMA = """
 -- ============================================================
@@ -228,6 +229,8 @@ CREATE TABLE IF NOT EXISTS map_markers (
 
 
 def get_conn():
+    # 确保数据库所在目录存在（挂载卷首次启动时为空目录）
+    os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)), exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
