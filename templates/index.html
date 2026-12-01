@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🥗 她·减脂计划</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <!-- ===== 顶部导航 ===== -->
+    <header class="topbar">
+        <div class="topbar-inner">
+            <div class="logo">
+                <span class="logo-icon">🥗</span>
+                <span class="logo-text">她·减脂计划</span>
+            </div>
+            <div class="phase-badge" id="phaseBadge">
+                <span class="phase-emoji" id="phaseEmoji">🩸</span>
+                <span class="phase-text" id="phaseText">月经期</span>
+                <span class="phase-day" id="phaseDay">Day 1</span>
+            </div>
+            <div class="topbar-actions">
+                <button class="topbar-btn" onclick="openPreferenceModal()" title="偏好画像">🧠</button>
+                <button class="topbar-btn" onclick="openVisionConfigModal()" title="AI 识别设置">🤖</button>
+                <div class="date-display" id="dateDisplay"></div>
+                <div class="user-info" id="userInfo">
+                    <span class="user-avatar" id="userAvatar">👤</span>
+                    <span class="user-name" id="userName">用户</span>
+                    <button class="logout-btn" onclick="handleLogout()" title="退出登录">⎋</button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- ===== 主内容区 ===== -->
+    <main class="container">
+        <!-- 数据卡片区 -->
+        <section class="stats-grid">
+            <div class="stat-card intake-card">
+                <div class="stat-icon">🍽️</div>
+                <div class="stat-info">
+                    <div class="stat-label">今日摄入</div>
+                    <div class="stat-value" id="intakeKcal">0</div>
+                    <div class="stat-sub">kcal</div>
+                </div>
+            </div>
+            <div class="stat-card target-card">
+                <div class="stat-icon">🎯</div>
+                <div class="stat-info">
+                    <div class="stat-label">今日目标</div>
+                    <div class="stat-value" id="targetKcal">--</div>
+                    <div class="stat-sub">kcal</div>
+                </div>
+            </div>
+            <div class="stat-card burned-card">
+                <div class="stat-icon">🔥</div>
+                <div class="stat-info">
+                    <div class="stat-label">运动消耗</div>
+                    <div class="stat-value" id="burnedKcal">0</div>
+                    <div class="stat-sub">kcal</div>
+                </div>
+            </div>
+            <div class="stat-card remaining-card">
+                <div class="stat-icon">📊</div>
+                <div class="stat-info">
+                    <div class="stat-label">剩余可吃</div>
+                    <div class="stat-value" id="remainingKcal">--</div>
+                    <div class="stat-sub">kcal</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 营养素进度条 -->
+        <section class="macro-section">
+            <div class="section-title">今日营养素</div>
+            <div class="macro-bars">
+                <div class="macro-item">
+                    <div class="macro-header">
+                        <span class="macro-name">蛋白质</span>
+                        <span class="macro-value" id="proteinText">0 / -- g</span>
+                    </div>
+                    <div class="progress-bar">
+                        <div class="progress-fill protein-fill" id="proteinBar"></div>
+                    </div>
+                </div>
+                <div class="macro-item">
+                    <div class="macro-header">
+                        <span class="macro-name">脂肪</span>
+                        <span class="macro-value" id="fatText">0 / -- g</span>
+                    </div>
+                    <div class="progress-bar">
+                        <div class="progress-fill fat-fill" id="fatBar"></div>
+                    </div>
+                </div>
+                <div class="macro-item">
+                    <div class="macro-header">
+                        <span class="macro-name">碳水</span>
+                        <span class="macro-value" id="carbsText">0 / -- g</span>
+                    </div>
+                    <div class="progress-bar">
+                        <div class="progress-fill carbs-fill" id="carbsBar"></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 标签页导航 -->
+        <div class="tabs">
+            <button class="tab-btn active" data-tab="plan">📋 今日方案</button>
+            <button class="tab-btn" data-tab="diet">🍽️ 饮食记录</button>
+            <button class="tab-btn" data-tab="exercise">🏃 运动记录</button>
+            <button class="tab-btn" data-tab="history">📈 历史趋势</button>
+            <button class="tab-btn" data-tab="buddy">👯 搭子打卡</button>
+            <button class="tab-btn" data-tab="love">💕 恋爱日历</button>
+            <button class="tab-btn" data-tab="map">🗺️ 地图足迹</button>
+            <button class="tab-btn" data-tab="profile">👤 我的档案</button>
+        </div>
+
+        <!-- ===== 今日方案 Tab ===== -->
+        <div class="tab-content active" id="tab-plan">
+            <div class="plan-grid">
+                <!-- 饮食推荐 -->
+                <div class="plan-card">
+                    <div class="plan-card-header">
+                        <span class="plan-icon">🍳</span>
+                        <h3>今日饮食方案</h3>
+                    </div>
+                    <div class="plan-focus" id="dietFocus"></div>
+                    <ul class="plan-tips" id="dietTips"></ul>
+                    <div class="plan-meals" id="dietMeals"></div>
+                    <div class="plan-rating" id="dietRating">
+                        <span>方案评价：</span>
+                        <div class="stars" data-type="diet">
+                            <span class="star" data-rating="1">⭐</span>
+                            <span class="star" data-rating="2">⭐</span>
+                            <span class="star" data-rating="3">⭐</span>
+                            <span class="star" data-rating="4">⭐</span>
+                            <span class="star" data-rating="5">⭐</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 运动推荐 -->
+                <div class="plan-card">
+                    <div class="plan-card-header">
+                        <span class="plan-icon">🏋️</span>
+                        <h3>今日运动方案</h3>
+                    </div>
+                    <div class="plan-focus" id="exerciseFocus"></div>
+                    <div class="exercise-list" id="exerciseList"></div>
+                    <div class="exercise-avoid" id="exerciseAvoid"></div>
+                    <div class="plan-rating" id="exerciseRating">
+                        <span>方案评价：</span>
+                        <div class="stars" data-type="exercise">
+                            <span class="star" data-rating="1">⭐</span>
+                            <span class="star" data-rating="2">⭐</span>
+                            <span class="star" data-rating="3">⭐</span>
+                            <span class="star" data-rating="4">⭐</span>
+                            <span class="star" data-rating="5">⭐</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 个性化调整建议 -->
+            <div class="adjustments-card" id="adjustmentsCard">
+                <div class="section-title">🤖 个性化调整</div>
+                <ul class="adjustments-list" id="adjustmentsList"></ul>
+            </div>
+        </div>
+
+        <!-- ===== 饮食记录 Tab ===== -->
+        <div class="tab-content" id="tab-diet">
+            <div class="tab-header">
+                <h3>🍽️ 饮食记录</h3>
+                <button class="btn btn-primary" onclick="openAddFoodModal()">+ 记录饮食</button>
+            </div>
+
+            <!-- 饮食记录列表 -->
+            <div class="log-list" id="foodLogList">
+                <div class="empty-state">暂无记录，点击上方按钮添加</div>
+            </div>
+        </div>
+
+        <!-- ===== 运动记录 Tab ===== -->
+        <div class="tab-content" id="tab-exercise">
+            <div class="tab-header">
+                <h3>🏃 运动记录</h3>
+                <button class="btn btn-primary" onclick="openAddExerciseModal()">+ 记录运动</button>
+            </div>
+
+            <!-- 运动记录列表 -->
+            <div class="log-list" id="exerciseLogList">
+                <div class="empty-state">暂无记录，点击上方按钮添加</div>
+            </div>
+        </div>
+
+        <!-- ===== 历史趋势 Tab ===== -->
+        <div class="tab-content" id="tab-history">
+            <div class="tab-header">
+                <h3>📈 历史趋势</h3>
+                <div class="history-controls">
+                    <button class="btn btn-sm" onclick="loadHistory(7)">近7天</button>
+                    <button class="btn btn-sm" onclick="loadHistory(14)">近14天</button>
+                    <button class="btn btn-sm" onclick="loadHistory(30)">近30天</button>
+                </div>
+            </div>
+            <div class="chart-container">
+                <canvas id="historyChart"></canvas>
+            </div>
+
+            <!-- 体重/围度记录 -->
+            <div class="body-log-section">
+                <div class="section-title">📏 体重/围度记录</div>
+                <button class="btn btn-secondary" onclick="openBodyLogModal()">+ 记录数据</button>
+                <div class="body-log-list" id="bodyLogList"></div>
+            </div>
+        </div>
+
+        <!-- ===== 搭子打卡 Tab ===== -->
+        <div class="tab-content" id="tab-buddy">
+            <div class="tab-header">
+                <h3>👯 搭子打卡</h3>
+                <button class="btn btn-primary" onclick="openAddBuddyModal()">+ 添加搭子</button>
+            </div>
+            <div class="buddy-list" id="buddyList">
+                <div class="empty-state">还没有搭子，点击上方按钮添加</div>
+            </div>
+            <div class="buddy-logs-section" id="buddyLogsSection" style="display:none;">
+                <div class="section-title" id="buddyLogsTitle">今日打卡</div>
+                <div class="buddy-logs-content" id="buddyLogsContent"></div>
+            </div>
+        </div>
+
+        <!-- ===== 恋爱日历 Tab ===== -->
+        <div class="tab-content" id="tab-love">
+            <div class="tab-header">
+                <h3>💕 恋爱日历</h3>
+                <button class="btn btn-primary" onclick="openLoveCalendarModal()">设置/修改</button>
+            </div>
+            <div class="love-calendar-container" id="loveCalendarContainer">
+                <div class="empty-state">还没有设置恋爱日历，点击上方按钮设置</div>
+            </div>
+        </div>
+
+        <!-- ===== 地图足迹 Tab ===== -->
+        <div class="tab-content" id="tab-map">
+            <div class="tab-header">
+                <h3>🗺️ 地图足迹</h3>
+                <div class="map-type-tabs">
+                    <button class="map-type-btn active" data-map="beijing" onclick="switchMapType('beijing')">📍 北京地图</button>
+                    <button class="map-type-btn" data-map="china" onclick="switchMapType('china')">🇨🇳 中国地图</button>
+                </div>
+            </div>
+            <div class="map-container" id="mapContainer">
+                <div class="map-hint" id="mapHint">点击地图添加标记</div>
+                <div id="leafMap"></div>
+            </div>
+            <div class="marker-list-section">
+                <div class="section-title">📌 已标记的地方 <span id="markerCount"></span></div>
+                <div class="marker-list" id="markerList">
+                    <div class="empty-state">暂无标记，点击地图添加你们去过的地方</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===== 个人档案 Tab ===== -->
+        <div class="tab-content" id="tab-profile">
+            <div class="tab-header">
+                <h3>👤 我的档案</h3>
+                <button class="btn btn-primary" onclick="openEditProfileModal()">编辑</button>
+            </div>
+            <div class="profile-card" id="profileCard"></div>
+
+            <!-- 经期记录 -->
+            <div class="period-section">
+                <div class="section-title">🩸 经期记录</div>
+                <button class="btn btn-secondary" onclick="openPeriodModal()">+ 记录经期</button>
+            </div>
+        </div>
+    </main>
+
+    <!-- ===== 添加饮食弹窗 ===== -->
+    <div class="modal" id="addFoodModal">
+        <div class="modal-overlay" onclick="closeModal('addFoodModal')"></div>
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>🍽️ 记录饮食</h3>
+                <button class="modal-close" onclick="closeModal('addFoodModal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <!-- 搜索食物 -->
+                <div class="form-group">
+                    <label>搜索食物</label>
+                    <input type="text" id="foodSearch" placeholder="输入食物名称（如：鸡胸肉、米饭）" oninput="searchFoods(this.value)">
+                    <div class="search-results" id="foodSearchResults"></div>
+                </div>
+
+                <!-- 拍照识别 -->
+                <div class="form-group">
+                    <label>📷 拍照识别</label>
+                    <input type="file" id="foodPhoto" accept="image/*" onchange="uploadFoodPhoto(this)">
+                    <div class="upload-status" id="uploadStatus"></div>
+                </div>
+
+                <!-- AI 识别结果 -->
+                <div class="ai-recognition" id="aiRecognition" style="display:none;">
+                    <div class="ai-recognition-header">
+                        <span>🤖 AI 识别结果</span>
+                        <span class="ai-total" id="aiTotal"></span>
+                    </div>
+                    <div class="ai-foods" id="aiFoods"></div>
+                    <div class="ai-notes" id="aiNotes"></div>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>食物名称</label>
+                        <input type="text" id="foodName" placeholder="如：鸡胸肉">
+                    </div>
+                    <div class="form-group">
+                        <label>餐次</label>
+                        <select id="mealType">
+                            <option value="breakfast">早餐</option>
+                            <option value="lunch">午餐</option>
+                            <option value="dinner">晚餐</option>
+                            <option value="snack" selected>加餐</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>数量</label>
+                        <input type="number" id="foodAmount" value="100" min="1">
+                    </div>
+                    <div class="form-group">
+                        <label>单位</label>
+                        <select id="foodUnit">
+                            <option value="g">克(g)</option>
+                            <option value="ml">毫升(ml)</option>
+                            <option value="个">个</option>
+                            <option value="份">份</option>
+                            <option value="碗">碗</option>
+                            <option value="杯">杯</option>
+                        </select>
+                    </div>
+                </div>
+                <!-- 自定义热量（如果不在数据库中） -->
+                <div class="form-row" id="customKcalRow" style="display:none;">
+                    <div class="form-group">
+                        <label>热量 (kcal)</label>
+                        <input type="number" id="customKcal" placeholder="手动输入">
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('addFoodModal')">取消</button>
+                <button class="btn btn-primary" onclick="submitFoodLog()">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== 添加运动弹窗 ===== -->
+    <div class="modal" id="addExerciseModal">
+        <div class="modal-overlay" onclick="closeModal('addExerciseModal')"></div>
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>🏃 记录运动</h3>
+                <button class="modal-close" onclick="closeModal('addExerciseModal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>搜索运动</label>
+                    <input type="text" id="exerciseSearch" placeholder="输入运动名称（如：快走、瑜伽）" oninput="searchExercises(this.value)">
+                    <div class="search-results" id="exerciseSearchResults"></div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>运动名称</label>
+                        <input type="text" id="exerciseName" placeholder="如：快走">
+                    </div>
+                    <div class="form-group">
+                        <label>强度</label>
+                        <select id="exerciseIntensity">
+                            <option value="low">低强度</option>
+                            <option value="medium" selected>中等强度</option>
+                            <option value="high">高强度</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>时长（分钟）</label>
+                    <input type="number" id="exerciseDuration" value="30" min="1">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('addExerciseModal')">取消</button>
+                <button class="btn btn-primary" onclick="submitExerciseLog()">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== 体重记录弹窗 ===== -->
+    <div class="modal" id="bodyLogModal">
+        <div class="modal-overlay" onclick="closeModal('bodyLogModal')"></div>
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>📏 记录体重/围度</h3>
+                <button class="modal-close" onclick="closeModal('bodyLogModal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>体重 (kg)</label>
+                        <input type="number" step="0.1" id="bodyWeight" placeholder="52.0">
+                    </div>
+                    <div class="form-group">
+                        <label>体脂率 (%)</label>
+                        <input type="number" step="0.1" id="bodyFat" placeholder="25.6">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>腰围 (cm)</label>
+                        <input type="number" step="0.5" id="bodyWaist" placeholder="67">
+                    </div>
+                    <div class="form-group">
+                        <label>大腿围 (cm)</label>
+                        <input type="number" step="0.5" id="bodyThigh" placeholder="51">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>小腿围 (cm)</label>
+                    <input type="number" step="0.5" id="bodyCalf" placeholder="31">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('bodyLogModal')">取消</button>
+                <button class="btn btn-primary" onclick="submitBodyLog()">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== AI 识别配置弹窗 ===== -->
+    <div class="modal" id="visionConfigModal">
+        <div class="modal-overlay" onclick="closeModal('visionConfigModal')"></div>
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>🤖 AI 拍照识别设置</h3>
+                <button class="modal-close" onclick="closeModal('visionConfigModal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="vision-status" id="visionStatus"></div>
+
+                <div class="form-group">
+                    <label>识别引擎</label>
+                    <select id="visionProvider" onchange="toggleProviderFields()">
+                        <option value="openai">OpenAI 兼容（GPT-4o / 智谱 GLM-4V / Moonshot 等）</option>
+                        <option value="gemini">Google Gemini</option>
+                        <option value="mock">Mock 模式（测试用）</option>
+                    </select>
+                </div>
+
+                <!-- OpenAI 兼容配置 -->
+                <div id="openaiConfigFields">
+                    <div class="form-group">
+                        <label>API Base</label>
+                        <input type="text" id="visionApiBase" placeholder="https://api.openai.com/v1">
+                        <small style="color:var(--text-muted)">智谱: https://open.bigmodel.cn/api/paas/v4</small>
+                    </div>
+                    <div class="form-group">
+                        <label>API Key</label>
+                        <input type="password" id="visionApiKey" placeholder="sk-...">
+                    </div>
+                    <div class="form-group">
+                        <label>模型</label>
+                        <input type="text" id="visionModel" placeholder="gpt-4o">
+                        <small style="color:var(--text-muted)">智谱: glm-4v | Moonshot: moonshot-v1-8k-vision</small>
+                    </div>
+                </div>
+
+                <!-- Gemini 配置 -->
+                <div id="geminiConfigFields" style="display:none;">
+                    <div class="form-group">
+                        <label>Gemini API Key</label>
+                        <input type="password" id="geminiApiKey" placeholder="AIza...">
+                    </div>
+                    <div class="form-group">
+                        <label>模型</label>
+                        <input type="text" id="geminiModel" placeholder="gemini-2.0-flash-exp">
+                    </div>
+                </div>
+
+                <div class="vision-provider-guide">
+                    <strong>💡 推荐：</strong>国内可用 <a href="https://open.bigmodel.cn" target="_blank">智谱 AI</a>（有免费额度，OpenAI 兼容格式）
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="testVisionConfig()">测试连接</button>
+                <button class="btn btn-primary" onclick="saveVisionConfig()">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== 偏好摘要弹窗 ===== -->
+    <div class="modal" id="preferenceModal">
+        <div class="modal-overlay" onclick="closeModal('preferenceModal')"></div>
+        <div class="modal-content" style="max-width:600px;">
+            <div class="modal-header">
+                <h3>🧠 我的偏好画像</h3>
+                <button class="modal-close" onclick="closeModal('preferenceModal')">✕</button>
+            </div>
+            <div class="modal-body" id="preferenceContent">
+                <!-- 动态填充 -->
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== 编辑档案弹窗 ===== -->
+    <div class="modal" id="editProfileModal">
+        <div class="modal-overlay" onclick="closeModal('editProfileModal')"></div>
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>👤 编辑档案</h3>
+                <button class="modal-close" onclick="closeModal('editProfileModal')">✕</button>
+            </div>
+            <div class="modal-body" id="editProfileBody">
+                <!-- 动态填充 -->
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('editProfileModal')">取消</button>
+                <button class="btn btn-primary" onclick="submitProfile()">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== 经期记录弹窗 ===== -->
+    <div class="modal" id="periodModal">
+        <div class="modal-overlay" onclick="closeModal('periodModal')"></div>
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>🩸 记录经期</h3>
+                <button class="modal-close" onclick="closeModal('periodModal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>开始日期</label>
+                    <input type="date" id="periodStartDate">
+                </div>
+                <div class="form-group">
+                    <label>结束日期（可选）</label>
+                    <input type="date" id="periodEndDate">
+                </div>
+                <div class="form-group">
+                    <label>经量</label>
+                    <select id="periodFlow">
+                        <option value="1">少量</option>
+                        <option value="2" selected>中等</option>
+                        <option value="3">大量</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('periodModal')">取消</button>
+                <button class="btn btn-primary" onclick="submitPeriod()">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== 添加搭子弹窗 ===== -->
+    <div class="modal" id="addBuddyModal">
+        <div class="modal-overlay" onclick="closeModal('addBuddyModal')"></div>
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>👯 添加搭子</h3>
+                <button class="modal-close" onclick="closeModal('addBuddyModal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>对方用户名</label>
+                    <input type="text" id="buddyUsername" placeholder="输入搭子的用户名">
+                </div>
+                <div class="auth-message" id="buddyMessage"></div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('addBuddyModal')">取消</button>
+                <button class="btn btn-primary" onclick="submitAddBuddy()">添加</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== 恋爱日历设置弹窗 ===== -->
+    <div class="modal" id="loveCalendarModal">
+        <div class="modal-overlay" onclick="closeModal('loveCalendarModal')"></div>
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>💕 设置恋爱日历</h3>
+                <button class="modal-close" onclick="closeModal('loveCalendarModal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>对方名字</label>
+                    <input type="text" id="lovePartnerName" placeholder="如：宝贝、他的名字">
+                </div>
+                <div class="form-group">
+                    <label>在一起日期</label>
+                    <input type="date" id="loveAnniversaryDate">
+                </div>
+                <div class="form-group">
+                    <label>备注（可选）</label>
+                    <input type="text" id="loveNote" placeholder="如：第一次见面的地方">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('loveCalendarModal')">取消</button>
+                <button class="btn btn-primary" onclick="submitLoveCalendar()">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== 添加地图标记弹窗 ===== -->
+    <div class="modal" id="addMarkerModal">
+        <div class="modal-overlay" onclick="closeModal('addMarkerModal')"></div>
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>📍 添加标记</h3>
+                <button class="modal-close" onclick="closeModal('addMarkerModal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>地点名称</label>
+                    <input type="text" id="markerName" placeholder="如：故宫、南锣鼓巷">
+                </div>
+                <div class="form-group">
+                    <label>图标</label>
+                    <div class="emoji-picker" id="emojiPicker">
+                        <span class="emoji-option selected" data-emoji="📍">📍</span>
+                        <span class="emoji-option" data-emoji="❤️">❤️</span>
+                        <span class="emoji-option" data-emoji="🍽️">🍽️</span>
+                        <span class="emoji-option" data-emoji="🎡">🎡</span>
+                        <span class="emoji-option" data-emoji="🏔️">🏔️</span>
+                        <span class="emoji-option" data-emoji="🏖️">🏖️</span>
+                        <span class="emoji-option" data-emoji="🎬">🎬</span>
+                        <span class="emoji-option" data-emoji="☕">☕</span>
+                        <span class="emoji-option" data-emoji="🌸">🌸</span>
+                        <span class="emoji-option" data-emoji="🎉">🎉</span>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>备注（可选）</label>
+                    <input type="text" id="markerNote" placeholder="如：第一次约会的地方">
+                </div>
+                <input type="hidden" id="markerLat">
+                <input type="hidden" id="markerLng">
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('addMarkerModal')">取消</button>
+                <button class="btn btn-primary" onclick="submitMapMarker()">添加</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast 提示 -->
+    <div class="toast" id="toast"></div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    <script src="/static/js/chart.umd.min.js"></script>
+    <script src="/static/js/app.js"></script>
+</body>
+</html>

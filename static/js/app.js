@@ -1,0 +1,1601 @@
+// ============================================================
+// 她·减脂计划 - 前端逻辑（多用户版）
+// ============================================================
+
+const API_BASE = '';
+let currentUser = null;
+
+// ============================================================
+// 工具函数
+// ============================================================
+function formatDate(d) {
+    return d.toISOString().split('T')[0];
+}
+
+function today() {
+    return formatDate(new Date());
+}
+
+function showToast(message, type = 'success') {
+    const toast = document.getElementById('toast');
+    toast.textContent = message;
+    toast.className = `toast ${type} show`;
+    setTimeout(() => {
+        toast.className = 'toast';
+    }, 3000);
+}
+
+async function apiGet(url) {
+    const res = await fetch(url);
+    const data = await res.json();
+    if (res.status === 401 && data.need_auth) {
+        window.location.href = '/login';
+        return null;
+    }
+    return data;
+}
+
+async function apiPost(url, data) {
+    const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+    });
+    const result = await res.json();
+    if (res.status === 401 && result.need_auth) {
+        window.location.href = '/login';
+        return null;
+    }
+    return result;
+}
+
+async function apiPut(url, data) {
+    const res = await fetch(url, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+    });
+    return res.json();
+}
+
+async function apiDelete(url) {
+    const res = await fetch(url, { method: 'DELETE' });
+    return res.json();
+}
+
+// ============================================================
+// 标签页切换
+// ============================================================
+document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
+
+        // 加载对应数据
+        if (btn.dataset.tab === 'diet') loadFoodLogs();
+        if (btn.dataset.tab === 'exercise') loadExerciseLogs();
+        if (btn.dataset.tab === 'history') { loadHistory(7); loadBodyLogs(); }
+        if (btn.dataset.tab === 'buddy') loadBuddies();
+        if (btn.dataset.tab === 'love') loadLoveCalendar();
+        if (btn.dataset.tab === 'map') loadMapTab();
+        if (btn.dataset.tab === 'profile') loadProfile();
+    });
+});
+
+// ============================================================
+// 用户认证
+// ============================================================
+async function checkAuth() {
+    const data = await fetch('/api/me').then(r => r.json());
+    if (!data.logged_in) {
+        window.location.href = '/login';
+        return false;
+    }
+    currentUser = data.data;
+    updateUserDisplay();
+    return true;
+}
+
+function updateUserDisplay() {
+    if (currentUser) {
+        document.getElementById('userAvatar').textContent = currentUser.avatar_emoji || '👤';
+        document.getElementById('userName').textContent = currentUser.display_name || currentUser.username;
+    }
+}
+
+async function handleLogout() {
+    if (!confirm('确定要退出登录吗？')) return;
+    await apiPost('/api/logout', {});
+    window.location.href = '/login';
+}
+
+// ============================================================
+// 搭子系统
+// ============================================================
+async function loadBuddies() {
+    const data = await apiGet('/api/buddies');
+    if (!data || !data.success) return;
+    const list = document.getElementById('buddyList');
+    if (!data.data || data.data.length === 0) {
+        list.innerHTML = '<div class="empty-state">还没有搭子，点击上方按钮添加</div>';
+        return;
+    }
+    list.innerHTML = data.data.map(b => `
+        <div class="buddy-card">
+            <div class="buddy-avatar">${b.avatar_emoji || '👤'}</div>
+            <div class="buddy-info">
+                <div class="buddy-name">${b.display_name || b.username}</div>
+                <div class="buddy-username">@${b.username}</div>
+            </div>
+            <div class="buddy-actions">
+                <button class="btn btn-sm btn-primary" onclick="viewBuddyLogs(${b.id}, '${b.display_name || b.username}')">查看打卡</button>
+                <button class="btn btn-sm btn-secondary" onclick="removeBuddy(${b.id})">移除</button>
+            </div>
+        </div>
+    `).join('');
+}
+
+async function viewBuddyLogs(buddyId, buddyName) {
+    const date = today();
+    const data = await apiGet(`/api/buddy-logs?buddy_id=${buddyId}&date=${date}`);
+    if (!data || !data.success) {
+        showToast(data?.error || '加载失败', 'error');
+        return;
+    }
+    const section = document.getElementById('buddyLogsSection');
+    const title = document.getElementById('buddyLogsTitle');
+    const content = document.getElementById('buddyLogsContent');
+    section.style.display = 'block';
+    title.textContent = `${buddyName} 的 ${date} 打卡`;
+
+    const logs = data.data.logs;
+    const summary = data.data.summary;
+    let html = '';
+
+    // 汇总卡片
+    html += `
+        <div class="buddy-summary">
+            <div class="summary-item">
+                <span class="summary-label">摄入</span>
+                <span class="summary-value">${summary.intake.total_kcal} kcal</span>
+            </div>
+            <div class="summary-item">
+                <span class="summary-label">运动消耗</span>
+                <span class="summary-value">${summary.exercise.total_burned} kcal</span>
+            </div>
+            <div class="summary-item">
+                <span class="summary-label">运动时长</span>
+                <span class="summary-value">${summary.exercise.total_min} 分钟</span>
+            </div>
+        </div>
+    `;
+
+    // 饮食记录
+    if (logs.food_logs.length > 0) {
+        html += '<div class="section-subtitle">🍽️ 饮食记录</div>';
+        html += logs.food_logs.map(f => `
+            <div class="buddy-log-item">
+                <span class="log-food">${f.food_name}</span>
+                <span class="log-amount">${f.amount}${f.unit}</span>
+                <span class="log-kcal">${f.kcal} kcal</span>
+            </div>
+        `).join('');
+    }
+
+    // 运动记录
+    if (logs.exercise_logs.length > 0) {
+        html += '<div class="section-subtitle">🏃 运动记录</div>';
+        html += logs.exercise_logs.map(e => `
+            <div class="buddy-log-item">
+                <span class="log-food">${e.exercise_name}</span>
+                <span class="log-amount">${e.duration_min}分钟</span>
+                <span class="log-kcal">${e.calories_burned} kcal</span>
+            </div>
+        `).join('');
+    }
+
+    if (logs.food_logs.length === 0 && logs.exercise_logs.length === 0) {
+        html += '<div class="empty-state">这一天还没有打卡记录</div>';
+    }
+
+    content.innerHTML = html;
+}
+
+async function removeBuddy(buddyId) {
+    if (!confirm('确定要移除这个搭子吗？')) return;
+    const data = await apiDelete(`/api/buddies/${buddyId}`);
+    if (data && data.success) {
+        showToast('已移除搭子');
+        loadBuddies();
+        document.getElementById('buddyLogsSection').style.display = 'none';
+    }
+}
+
+function openAddBuddyModal() {
+    document.getElementById('buddyUsername').value = '';
+    document.getElementById('buddyMessage').className = 'auth-message';
+    document.getElementById('buddyMessage').textContent = '';
+    document.getElementById('addBuddyModal').classList.add('active');
+}
+
+async function submitAddBuddy() {
+    const username = document.getElementById('buddyUsername').value.trim();
+    if (!username) {
+        showBuddyMessage('请输入用户名', 'error');
+        return;
+    }
+    const data = await apiPost('/api/buddies/add', { username });
+    if (data && data.success) {
+        closeModal('addBuddyModal');
+        showToast('搭子添加成功');
+        loadBuddies();
+    } else {
+        showBuddyMessage(data?.error || '添加失败', 'error');
+    }
+}
+
+function showBuddyMessage(msg, type) {
+    const el = document.getElementById('buddyMessage');
+    el.textContent = msg;
+    el.className = 'auth-message ' + type;
+}
+
+// ============================================================
+// 初始化
+// ============================================================
+document.addEventListener('DOMContentLoaded', async () => {
+    const authed = await checkAuth();
+    if (!authed) return;
+
+    document.getElementById('dateDisplay').textContent = new Date().toLocaleDateString('zh-CN', {
+        year: 'numeric', month: 'long', day: 'numeric', weekday: 'long'
+    });
+    loadDailyPlan();
+    loadDailySummary();
+    loadFoodLogs();
+    loadExerciseLogs();
+    loadProfile();
+    setupRatingStars();
+    setupSearchSelect();
+});
+
+// ============================================================
+// 每日方案
+// ============================================================
+async function loadDailyPlan() {
+    try {
+        const data = await apiGet('/api/plan');
+        if (!data.success) return;
+
+        const plan = data.data;
+        const phase = plan.phase;
+        const diet = plan.diet;
+        const exercise = plan.exercise;
+
+        // 阶段徽章
+        document.getElementById('phaseEmoji').textContent = phase.phase_emoji || '❓';
+        document.getElementById('phaseText').textContent = phase.phase_name || '未知';
+        document.getElementById('phaseDay').textContent = phase.cycle_day ? `Day ${phase.cycle_day}` : '';
+
+        // 饮食方案
+        document.getElementById('dietFocus').textContent = diet.focus;
+        document.getElementById('dietTips').innerHTML = diet.tips.map(t => `<li>${t}</li>`).join('');
+
+        // 饮食推荐餐（含偏好排序原因）
+        const meals = diet.meals;
+        const mealLabels = { breakfast: '🌅 早餐', lunch: '☀️ 午餐', dinner: '🌙 晚餐', snack: '🍎 加餐' };
+        let mealsHtml = '';
+        for (const [key, foods] of Object.entries(meals)) {
+            if (foods && foods.length > 0) {
+                mealsHtml += `
+                    <div class="meal-block">
+                        <div class="meal-label">${mealLabels[key] || key}</div>
+                        <div class="meal-foods">
+                            ${foods.map(f => {
+                                const reasons = (f._reasons && f._reasons.length > 0) ? ` [${f._reasons.join(', ')}]` : '';
+                                return `<span class="food-chip" onclick="quickAddFood('${f.name}', ${f.amount || 100}, '${f.unit || 'g'}')" title="${f.kcal}kcal/${f.amount}${f.unit}${reasons}">
+                                    ${f.name} <small>${f.kcal}</small>
+                                </span>`;
+                            }).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+        }
+        document.getElementById('dietMeals').innerHTML = mealsHtml;
+
+        // 运动方案（含偏好排序原因）
+        document.getElementById('exerciseFocus').textContent = exercise.focus;
+        const exList = document.getElementById('exerciseList');
+        exList.innerHTML = exercise.recommended.map((ex, i) => {
+            const reasons = (ex._reasons && ex._reasons.length > 0) ? ` · ${ex._reasons.join('、')}` : '';
+            return `
+            <div class="exercise-item">
+                <div class="exercise-num">${i + 1}</div>
+                <div class="exercise-info">
+                    <div class="exercise-name">${ex.name}</div>
+                    <div class="exercise-note">${ex.duration} · ${ex.note || ''}${reasons}</div>
+                </div>
+                <div class="exercise-kcal">${ex.est_kcal ? ex.est_kcal + ' kcal' : ''}</div>
+            </div>
+        `;
+        }).join('');
+
+        const avoidDiv = document.getElementById('exerciseAvoid');
+        if (exercise.avoid && exercise.avoid.length > 0) {
+            avoidDiv.innerHTML = `<strong>⚠️ 避免：</strong>${exercise.avoid.join('、')}<br><small style="color:var(--text-muted)">${exercise.note || ''}</small>`;
+        } else {
+            avoidDiv.innerHTML = `<small style="color:var(--text-muted)">${exercise.note || ''}</small>`;
+        }
+
+        // 个性化调整
+        const adj = plan.feedback_adjustments;
+        let adjHtml = (adj.adjustments || []).map(a => `<li>${a}</li>`).join('');
+        if (diet._preference_applied) {
+            adjHtml += `<li>🧠 偏好学习已启用：推荐基于你的历史记录智能排序</li>`;
+        }
+        document.getElementById('adjustmentsList').innerHTML = adjHtml;
+
+        // 更新营养素目标显示
+        updateMacroTargets(diet.macros);
+
+    } catch (err) {
+        console.error('加载方案失败', err);
+    }
+}
+
+// ============================================================
+// 每日汇总
+// ============================================================
+async function loadDailySummary() {
+    try {
+        const data = await apiGet('/api/daily-summary');
+        if (!data.success) return;
+
+        const s = data.data;
+        document.getElementById('intakeKcal').textContent = Math.round(s.intake_kcal);
+        document.getElementById('targetKcal').textContent = s.target_calories;
+        document.getElementById('burnedKcal').textContent = Math.round(s.burned_kcal);
+        document.getElementById('remainingKcal').textContent = Math.round(s.remaining);
+
+        // 营养素进度
+        const plan = await apiGet('/api/plan');
+        if (plan.success) {
+            const macros = plan.data.diet.macros;
+            updateMacroBars(s.protein, s.fat, s.carbs, macros.protein, macros.fat, macros.carbs);
+        }
+    } catch (err) {
+        console.error('加载汇总失败', err);
+    }
+}
+
+function updateMacroTargets(macros) {
+    document.getElementById('proteinText').textContent = `0 / ${macros.protein} g`;
+    document.getElementById('fatText').textContent = `0 / ${macros.fat} g`;
+    document.getElementById('carbsText').textContent = `0 / ${macros.carbs} g`;
+}
+
+function updateMacroBars(protein, fat, carbs, targetP, targetF, targetC) {
+    document.getElementById('proteinText').textContent = `${Math.round(protein)} / ${targetP} g`;
+    document.getElementById('fatText').textContent = `${Math.round(fat)} / ${targetF} g`;
+    document.getElementById('carbsText').textContent = `${Math.round(carbs)} / ${targetC} g`;
+
+    document.getElementById('proteinBar').style.width = Math.min(100, (protein / targetP) * 100) + '%';
+    document.getElementById('fatBar').style.width = Math.min(100, (fat / targetF) * 100) + '%';
+    document.getElementById('carbsBar').style.width = Math.min(100, (carbs / targetC) * 100) + '%';
+}
+
+// ============================================================
+// 饮食记录
+// ============================================================
+async function loadFoodLogs() {
+    try {
+        const logs = await apiGet(`/api/food-logs?date=${today()}`);
+        if (!logs.success) return;
+
+        const list = document.getElementById('foodLogList');
+        if (logs.data.length === 0) {
+            list.innerHTML = '<div class="empty-state">暂无记录，点击上方按钮添加</div>';
+            return;
+        }
+
+        const mealIcons = { breakfast: '🌅', lunch: '☀️', dinner: '🌙', snack: '🍎' };
+        const mealNames = { breakfast: '早餐', lunch: '午餐', dinner: '晚餐', snack: '加餐' };
+
+        list.innerHTML = logs.data.map(log => `
+            <div class="log-item">
+                <div class="log-icon">${mealIcons[log.meal_type] || '🍽️'}</div>
+                <div class="log-info">
+                    <div class="log-name">${log.food_name}</div>
+                    <div class="log-meta">${mealNames[log.meal_type] || ''} · ${log.amount}${log.unit} · ${Math.round(log.kcal)} kcal</div>
+                </div>
+                <div class="log-kcal">${Math.round(log.kcal)}</div>
+                <div class="log-actions">
+                    <button class="log-delete" onclick="deleteFoodLog(${log.id})" title="删除">✕</button>
+                </div>
+            </div>
+        `).join('');
+    } catch (err) {
+        console.error('加载饮食记录失败', err);
+    }
+}
+
+async function deleteFoodLog(id) {
+    if (!confirm('确定删除这条记录？')) return;
+    await apiDelete(`/api/food-logs/${id}`);
+    showToast('已删除');
+    loadFoodLogs();
+    loadDailySummary();
+}
+
+// ============================================================
+// 运动记录
+// ============================================================
+async function loadExerciseLogs() {
+    try {
+        const logs = await apiGet(`/api/exercise-logs?date=${today()}`);
+        if (!logs.success) return;
+
+        const list = document.getElementById('exerciseLogList');
+        if (logs.data.length === 0) {
+            list.innerHTML = '<div class="empty-state">暂无记录，点击上方按钮添加</div>';
+            return;
+        }
+
+        list.innerHTML = logs.data.map(log => `
+            <div class="log-item">
+                <div class="log-icon">🏃</div>
+                <div class="log-info">
+                    <div class="log-name">${log.exercise_name}</div>
+                    <div class="log-meta">${log.duration_min} 分钟 · ${log.intensity === 'low' ? '低' : log.intensity === 'high' ? '高' : '中'}强度 · ${Math.round(log.calories_burned)} kcal</div>
+                </div>
+                <div class="log-kcal">${Math.round(log.calories_burned)}</div>
+                <div class="log-actions">
+                    <button class="log-delete" onclick="deleteExerciseLog(${log.id})" title="删除">✕</button>
+                </div>
+            </div>
+        `).join('');
+    } catch (err) {
+        console.error('加载运动记录失败', err);
+    }
+}
+
+async function deleteExerciseLog(id) {
+    if (!confirm('确定删除这条记录？')) return;
+    await apiDelete(`/api/exercise-logs/${id}`);
+    showToast('已删除');
+    loadExerciseLogs();
+    loadDailySummary();
+}
+
+// ============================================================
+// 搜索功能
+// ============================================================
+let foodSearchTimer = null;
+let selectedFood = null;
+
+async function searchFoods(keyword) {
+    const resultsDiv = document.getElementById('foodSearchResults');
+    if (!keyword.trim()) {
+        resultsDiv.classList.remove('active');
+        resultsDiv.innerHTML = '';
+        return;
+    }
+
+    clearTimeout(foodSearchTimer);
+    foodSearchTimer = setTimeout(async () => {
+        const data = await apiGet(`/api/foods/search?q=${encodeURIComponent(keyword)}`);
+        if (!data.success || data.data.length === 0) {
+            resultsDiv.innerHTML = '<div class="search-result-item"><span class="search-result-name">未找到匹配食物</span></div>';
+            resultsDiv.classList.add('active');
+            return;
+        }
+
+        resultsDiv.innerHTML = data.data.map(f => `
+            <div class="search-result-item" onclick="selectFood('${f.name}', ${f.amount}, '${f.unit}', ${f.kcal})">
+                <div>
+                    <div class="search-result-name">${f.name}</div>
+                    <div class="search-result-info">${f.category} · ${f.amount}${f.unit} · ${f.protein}g蛋白 ${f.fat}g脂肪 ${f.carbs}g碳水</div>
+                </div>
+                <div class="search-result-kcal">${f.kcal} kcal</div>
+            </div>
+        `).join('');
+        resultsDiv.classList.add('active');
+    }, 300);
+}
+
+function selectFood(name, amount, unit, kcal) {
+    document.getElementById('foodName').value = name;
+    document.getElementById('foodAmount').value = amount;
+    document.getElementById('foodUnit').value = unit;
+    document.getElementById('foodSearchResults').classList.remove('active');
+    selectedFood = { name, amount, unit, kcal };
+
+    // 检查是否在数据库中
+    if (!name) {
+        document.getElementById('customKcalRow').style.display = 'block';
+    } else {
+        document.getElementById('customKcalRow').style.display = 'none';
+    }
+}
+
+// 运动搜索
+let exerciseSearchTimer = null;
+async function searchExercises(keyword) {
+    const resultsDiv = document.getElementById('exerciseSearchResults');
+    if (!keyword.trim()) {
+        resultsDiv.classList.remove('active');
+        return;
+    }
+
+    clearTimeout(exerciseSearchTimer);
+    exerciseSearchTimer = setTimeout(async () => {
+        const data = await apiGet(`/api/exercises/search?q=${encodeURIComponent(keyword)}`);
+        if (!data.success || data.data.length === 0) {
+            resultsDiv.innerHTML = '<div class="search-result-item"><span class="search-result-name">未找到匹配运动</span></div>';
+            resultsDiv.classList.add('active');
+            return;
+        }
+
+        resultsDiv.innerHTML = data.data.map(e => `
+            <div class="search-result-item" onclick="selectExercise('${e.name}')">
+                <div>
+                    <div class="search-result-name">${e.name}</div>
+                    <div class="search-result-info">${e.category} · MET ${e.met}</div>
+                </div>
+            </div>
+        `).join('');
+        resultsDiv.classList.add('active');
+    }, 300);
+}
+
+function selectExercise(name) {
+    document.getElementById('exerciseName').value = name;
+    document.getElementById('exerciseSearchResults').classList.remove('active');
+}
+
+// 点击搜索结果外部关闭
+document.addEventListener('click', (e) => {
+    if (!e.target.closest('.form-group')) {
+        document.querySelectorAll('.search-results').forEach(el => el.classList.remove('active'));
+    }
+});
+
+// ============================================================
+// 弹窗控制
+// ============================================================
+function openModal(id) {
+    document.getElementById(id).classList.add('active');
+}
+
+function closeModal(id) {
+    document.getElementById(id).classList.remove('active');
+    // 清空表单
+    if (id === 'addFoodModal') {
+        document.getElementById('foodSearch').value = '';
+        document.getElementById('foodName').value = '';
+        document.getElementById('foodAmount').value = '100';
+        document.getElementById('foodSearchResults').innerHTML = '';
+        document.getElementById('foodSearchResults').classList.remove('active');
+        document.getElementById('uploadStatus').textContent = '';
+    }
+    if (id === 'addExerciseModal') {
+        document.getElementById('exerciseSearch').value = '';
+        document.getElementById('exerciseName').value = '';
+        document.getElementById('exerciseDuration').value = '30';
+        document.getElementById('exerciseSearchResults').innerHTML = '';
+        document.getElementById('exerciseSearchResults').classList.remove('active');
+    }
+}
+
+// ============================================================
+// 提交记录
+// ============================================================
+async function submitFoodLog() {
+    const name = document.getElementById('foodName').value.trim();
+    if (!name) {
+        showToast('请输入食物名称', 'error');
+        return;
+    }
+
+    const data = {
+        food_name: name,
+        amount: parseFloat(document.getElementById('foodAmount').value) || 100,
+        unit: document.getElementById('foodUnit').value,
+        meal_type: document.getElementById('mealType').value,
+        kcal: parseFloat(document.getElementById('customKcal').value) || null,
+        date: today()
+    };
+
+    const result = await apiPost('/api/food-logs', data);
+    if (result.success) {
+        showToast(`已记录：${name} ${Math.round(result.data.kcal)} kcal`);
+        closeModal('addFoodModal');
+        loadFoodLogs();
+        loadDailySummary();
+    } else {
+        showToast(result.error || '记录失败', 'error');
+    }
+}
+
+async function submitExerciseLog() {
+    const name = document.getElementById('exerciseName').value.trim();
+    if (!name) {
+        showToast('请输入运动名称', 'error');
+        return;
+    }
+
+    const data = {
+        exercise_name: name,
+        duration_min: parseFloat(document.getElementById('exerciseDuration').value) || 30,
+        intensity: document.getElementById('exerciseIntensity').value,
+        date: today()
+    };
+
+    const result = await apiPost('/api/exercise-logs', data);
+    if (result.success) {
+        showToast(`已记录：${name} 消耗 ${Math.round(result.data.calories_burned)} kcal`);
+        closeModal('addExerciseModal');
+        loadExerciseLogs();
+        loadDailySummary();
+    } else {
+        showToast(result.error || '记录失败', 'error');
+    }
+}
+
+// 快速添加推荐食物
+function quickAddFood(name, amount, unit) {
+    document.getElementById('foodName').value = name;
+    document.getElementById('foodAmount').value = amount;
+    document.getElementById('foodUnit').value = unit;
+    submitFoodLog();
+}
+
+// ============================================================
+// 照片上传
+// ============================================================
+async function uploadFoodPhoto(input) {
+    if (!input.files || !input.files[0]) return;
+
+    const formData = new FormData();
+    formData.append('photo', input.files[0]);
+
+    const statusDiv = document.getElementById('uploadStatus');
+    statusDiv.textContent = '📷 上传并识别中，请稍候...';
+
+    try {
+        const res = await fetch('/api/upload', { method: 'POST', body: formData });
+        const data = await res.json();
+        if (data.success) {
+            statusDiv.textContent = '✅ 照片已上传';
+            showRecognitionResult(data.data.recognition);
+        } else {
+            statusDiv.textContent = '❌ 上传失败: ' + (data.error || '');
+        }
+    } catch (err) {
+        statusDiv.textContent = '❌ 上传失败: ' + err.message;
+    }
+}
+
+function showRecognitionResult(recognition) {
+    const container = document.getElementById('aiRecognition');
+    const totalDiv = document.getElementById('aiTotal');
+    const foodsDiv = document.getElementById('aiFoods');
+    const notesDiv = document.getElementById('aiNotes');
+
+    if (!recognition || !recognition.success) {
+        container.style.display = 'none';
+        return;
+    }
+
+    const foods = recognition.foods || [];
+    const total = recognition.total_calories || 0;
+
+    totalDiv.textContent = `约 ${total} kcal`;
+
+    if (foods.length > 0) {
+        foodsDiv.innerHTML = foods.map((f, i) => `
+            <div class="ai-food-item">
+                <span class="ai-food-name">${f.name}</span>
+                <span class="ai-food-portion">${f.portion || f.amount + (f.unit || 'g')}</span>
+                <span class="ai-food-kcal">${f.calories} kcal</span>
+                <button class="ai-food-add" onclick="addRecognizedFood(${i})">+ 添加</button>
+            </div>
+        `).join('');
+        window._lastRecognition = recognition;
+    } else {
+        foodsDiv.innerHTML = '<div style="color:var(--text-muted);font-size:0.85rem;">未识别到食物</div>';
+    }
+
+    notesDiv.textContent = recognition.notes || '';
+
+    // 自动填充第一个食物
+    if (foods.length > 0) {
+        document.getElementById('foodName').value = foods[0].name;
+        document.getElementById('foodAmount').value = foods[0].amount || 100;
+        document.getElementById('foodUnit').value = foods[0].unit || 'g';
+        if (recognition.meal_type) {
+            document.getElementById('mealType').value = recognition.meal_type;
+        }
+    }
+
+    container.style.display = 'block';
+}
+
+function addRecognizedFood(index) {
+    const recognition = window._lastRecognition;
+    if (!recognition || !recognition.foods || !recognition.foods[index]) return;
+    const food = recognition.foods[index];
+
+    document.getElementById('foodName').value = food.name;
+    document.getElementById('foodAmount').value = food.amount || 100;
+    document.getElementById('foodUnit').value = food.unit || 'g';
+    showToast(`已填充：${food.name}`);
+}
+
+// ============================================================
+// 历史趋势
+// ============================================================
+let historyChart = null;
+
+async function loadHistory(days = 7) {
+    try {
+        const data = await apiGet(`/api/history?days=${days}`);
+        if (!data.success) return;
+
+        const ctx = document.getElementById('historyChart').getContext('2d');
+
+        const labels = data.data.map(d => {
+            const date = new Date(d.date);
+            return `${date.getMonth() + 1}/${date.getDate()}`;
+        });
+        const intakeData = data.data.map(d => Math.round(d.intake_kcal));
+        const burnedData = data.data.map(d => Math.round(d.burned_kcal));
+
+        if (historyChart) {
+            historyChart.destroy();
+        }
+
+        historyChart = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels,
+                datasets: [
+                    {
+                        label: '摄入 (kcal)',
+                        data: intakeData,
+                        backgroundColor: 'rgba(232, 114, 156, 0.7)',
+                        borderRadius: 6,
+                    },
+                    {
+                        label: '消耗 (kcal)',
+                        data: burnedData,
+                        backgroundColor: 'rgba(124, 107, 181, 0.7)',
+                        borderRadius: 6,
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'top',
+                        labels: { font: { size: 12 } }
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        grid: { color: 'rgba(0,0,0,0.05)' }
+                    },
+                    x: {
+                        grid: { display: false }
+                    }
+                }
+            }
+        });
+    } catch (err) {
+        console.error('加载历史失败', err);
+    }
+}
+
+// ============================================================
+// 体重记录
+// ============================================================
+async function loadBodyLogs() {
+    try {
+        const data = await apiGet('/api/body-logs');
+        if (!data.success) return;
+
+        const list = document.getElementById('bodyLogList');
+        if (data.data.length === 0) {
+            list.innerHTML = '<div class="empty-state">暂无记录</div>';
+            return;
+        }
+
+        list.innerHTML = data.data.slice(0, 10).map(log => `
+            <div class="body-log-item">
+                <div class="body-log-date">${log.date}</div>
+                <div class="body-log-values">
+                    ${log.weight_kg ? `<span>⚖️ ${log.weight_kg}kg</span>` : ''}
+                    ${log.body_fat_pct ? `<span>📊 ${log.body_fat_pct}%</span>` : ''}
+                    ${log.waist_cm ? `<span>📏 腰 ${log.waist_cm}</span>` : ''}
+                    ${log.thigh_cm ? `<span>🦵 腿 ${log.thigh_cm}</span>` : ''}
+                </div>
+            </div>
+        `).join('');
+    } catch (err) {
+        console.error('加载体重记录失败', err);
+    }
+}
+
+async function submitBodyLog() {
+    const data = {
+        date: today(),
+        weight_kg: parseFloat(document.getElementById('bodyWeight').value) || null,
+        body_fat_pct: parseFloat(document.getElementById('bodyFat').value) || null,
+        waist_cm: parseFloat(document.getElementById('bodyWaist').value) || null,
+        thigh_cm: parseFloat(document.getElementById('bodyThigh').value) || null,
+        calf_cm: parseFloat(document.getElementById('bodyCalf').value) || null,
+    };
+
+    const result = await apiPost('/api/body-logs', data);
+    if (result.success) {
+        showToast('体重数据已记录');
+        closeModal('bodyLogModal');
+        loadBodyLogs();
+        loadProfile();
+    } else {
+        showToast('记录失败', 'error');
+    }
+}
+
+// ============================================================
+// 个人档案
+// ============================================================
+async function loadProfile() {
+    try {
+        const data = await apiGet('/api/profile');
+        if (!data.success) return;
+
+        const p = data.data;
+        const card = document.getElementById('profileCard');
+        card.innerHTML = `
+            <div class="profile-item">
+                <span class="profile-label">身高</span>
+                <span class="profile-value">${p.height_cm} cm</span>
+            </div>
+            <div class="profile-item">
+                <span class="profile-label">体重</span>
+                <span class="profile-value highlight">${p.weight_kg} kg</span>
+            </div>
+            <div class="profile-item">
+                <span class="profile-label">体脂率</span>
+                <span class="profile-value highlight">${p.body_fat_pct}%</span>
+            </div>
+            <div class="profile-item">
+                <span class="profile-label">腰围</span>
+                <span class="profile-value">${p.waist_cm} cm</span>
+            </div>
+            <div class="profile-item">
+                <span class="profile-label">大腿围</span>
+                <span class="profile-value">${p.thigh_cm} cm</span>
+            </div>
+            <div class="profile-item">
+                <span class="profile-label">小腿围</span>
+                <span class="profile-value">${p.calf_cm} cm</span>
+            </div>
+            <div class="profile-item">
+                <span class="profile-label">目标体脂</span>
+                <span class="profile-value">${p.target_body_fat_pct}%</span>
+            </div>
+            <div class="profile-item">
+                <span class="profile-label">目标腰围</span>
+                <span class="profile-value">${p.target_waist_cm} cm</span>
+            </div>
+            <div class="profile-item">
+                <span class="profile-label">周期长度</span>
+                <span class="profile-value">${p.cycle_length} 天</span>
+            </div>
+            <div class="profile-item">
+                <span class="profile-label">经期长度</span>
+                <span class="profile-value">${p.period_length} 天</span>
+            </div>
+            <div class="profile-item">
+                <span class="profile-label">上次月经</span>
+                <span class="profile-value">${p.last_period_start || '未记录'}</span>
+            </div>
+            <div class="profile-item">
+                <span class="profile-label">每日消耗(TDEE)</span>
+                <span class="profile-value">${p.tdee} kcal</span>
+            </div>
+        `;
+
+        // 填充编辑表单
+        const editBody = document.getElementById('editProfileBody');
+        editBody.innerHTML = `
+            <div class="form-row">
+                <div class="form-group">
+                    <label>身高 (cm)</label>
+                    <input type="number" step="0.5" id="editHeight" value="${p.height_cm}">
+                </div>
+                <div class="form-group">
+                    <label>体重 (kg)</label>
+                    <input type="number" step="0.1" id="editWeight" value="${p.weight_kg}">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>体脂率 (%)</label>
+                    <input type="number" step="0.1" id="editBodyFat" value="${p.body_fat_pct}">
+                </div>
+                <div class="form-group">
+                    <label>目标体脂 (%)</label>
+                    <input type="number" step="0.5" id="editTargetBF" value="${p.target_body_fat_pct}">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>腰围 (cm)</label>
+                    <input type="number" step="0.5" id="editWaist" value="${p.waist_cm}">
+                </div>
+                <div class="form-group">
+                    <label>目标腰围 (cm)</label>
+                    <input type="number" step="0.5" id="editTargetWaist" value="${p.target_waist_cm}">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>大腿围 (cm)</label>
+                    <input type="number" step="0.5" id="editThigh" value="${p.thigh_cm}">
+                </div>
+                <div class="form-group">
+                    <label>小腿围 (cm)</label>
+                    <input type="number" step="0.5" id="editCalf" value="${p.calf_cm}">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>周期长度 (天)</label>
+                    <input type="number" id="editCycleLength" value="${p.cycle_length}">
+                </div>
+                <div class="form-group">
+                    <label>经期长度 (天)</label>
+                    <input type="number" id="editPeriodLength" value="${p.period_length}">
+                </div>
+            </div>
+            <div class="form-group">
+                <label>上次月经开始日期</label>
+                <input type="date" id="editLastPeriod" value="${p.last_period_start || ''}">
+            </div>
+            <div class="form-group">
+                <label>每日消耗 TDEE (kcal)</label>
+                <input type="number" id="editTDEE" value="${p.tdee}">
+            </div>
+        `;
+    } catch (err) {
+        console.error('加载档案失败', err);
+    }
+}
+
+function openEditProfileModal() {
+    openModal('editProfileModal');
+}
+
+async function submitProfile() {
+    const data = {
+        height_cm: parseFloat(document.getElementById('editHeight').value),
+        weight_kg: parseFloat(document.getElementById('editWeight').value),
+        body_fat_pct: parseFloat(document.getElementById('editBodyFat').value),
+        target_body_fat_pct: parseFloat(document.getElementById('editTargetBF').value),
+        waist_cm: parseFloat(document.getElementById('editWaist').value),
+        target_waist_cm: parseFloat(document.getElementById('editTargetWaist').value),
+        thigh_cm: parseFloat(document.getElementById('editThigh').value),
+        calf_cm: parseFloat(document.getElementById('editCalf').value),
+        cycle_length: parseInt(document.getElementById('editCycleLength').value),
+        period_length: parseInt(document.getElementById('editPeriodLength').value),
+        last_period_start: document.getElementById('editLastPeriod').value,
+        tdee: parseInt(document.getElementById('editTDEE').value),
+    };
+
+    const result = await apiPut('/api/profile', data);
+    if (result.success) {
+        showToast('档案已更新');
+        closeModal('editProfileModal');
+        loadProfile();
+        loadDailyPlan();
+        loadDailySummary();
+    } else {
+        showToast('更新失败', 'error');
+    }
+}
+
+// ============================================================
+// 经期记录
+// ============================================================
+function openPeriodModal() {
+    document.getElementById('periodStartDate').value = today();
+    openModal('periodModal');
+}
+
+async function submitPeriod() {
+    const data = {
+        start_date: document.getElementById('periodStartDate').value,
+        end_date: document.getElementById('periodEndDate').value || null,
+        flow_level: parseInt(document.getElementById('periodFlow').value),
+    };
+
+    const result = await apiPost('/api/period', data);
+    if (result.success) {
+        showToast('经期已记录');
+        closeModal('periodModal');
+        loadDailyPlan();
+    } else {
+        showToast('记录失败', 'error');
+    }
+}
+
+// ============================================================
+// AI 识别配置
+// ============================================================
+async function openVisionConfigModal() {
+    openModal('visionConfigModal');
+    const data = await apiGet('/api/vision-config');
+    if (!data.success) return;
+
+    const cfg = data.data;
+    const statusDiv = document.getElementById('visionStatus');
+    if (cfg.configured) {
+        statusDiv.className = 'vision-status configured';
+        statusDiv.textContent = `✅ 已配置：${cfg.provider} (${cfg.model})`;
+    } else {
+        statusDiv.className = 'vision-status not-configured';
+        statusDiv.textContent = '⚠️ 尚未配置 API Key，当前为 Mock 模式';
+    }
+
+    document.getElementById('visionProvider').value = cfg.provider;
+    document.getElementById('visionApiBase').value = cfg.api_base;
+    document.getElementById('visionModel').value = cfg.model;
+    document.getElementById('geminiModel').value = cfg.gemini_model || 'gemini-2.0-flash-exp';
+
+    toggleProviderFields();
+}
+
+function toggleProviderFields() {
+    const provider = document.getElementById('visionProvider').value;
+    document.getElementById('openaiConfigFields').style.display = provider === 'openai' ? 'block' : 'none';
+    document.getElementById('geminiConfigFields').style.display = provider === 'gemini' ? 'block' : 'none';
+}
+
+async function saveVisionConfig() {
+    const provider = document.getElementById('visionProvider').value;
+    const data = { provider };
+
+    if (provider === 'openai') {
+        const apiBase = document.getElementById('visionApiBase').value.trim();
+        const apiKey = document.getElementById('visionApiKey').value.trim();
+        const model = document.getElementById('visionModel').value.trim();
+        if (apiBase) data.api_base = apiBase;
+        if (apiKey) data.api_key = apiKey;
+        if (model) data.model = model;
+    } else if (provider === 'gemini') {
+        const apiKey = document.getElementById('geminiApiKey').value.trim();
+        const model = document.getElementById('geminiModel').value.trim();
+        if (apiKey) data.gemini_api_key = apiKey;
+        if (model) data.gemini_model = model;
+    }
+
+    const result = await apiPut('/api/vision-config', data);
+    if (result.success) {
+        showToast('视觉识别配置已保存');
+        closeModal('visionConfigModal');
+    } else {
+        showToast('保存失败', 'error');
+    }
+}
+
+async function testVisionConfig() {
+    const result = await apiPost('/api/vision-test', {});
+    if (result.success) {
+        const data = result.data;
+        if (data.configured) {
+            showToast(`✅ 连接正常：${data.provider}`);
+        } else {
+            showToast(`⚠️ ${data.message}`, 'error');
+        }
+    }
+}
+
+// ============================================================
+// 偏好摘要
+// ============================================================
+async function openPreferenceModal() {
+    openModal('preferenceModal');
+    const data = await apiGet('/api/preferences');
+    if (!data.success) return;
+
+    const summary = data.data.summary;
+    const suggestions = data.data.suggestions;
+    const content = document.getElementById('preferenceContent');
+
+    let html = '';
+
+    if (summary.favorite_foods && summary.favorite_foods.length > 0) {
+        html += `<div class="preference-section">
+            <div class="preference-section-title">🍽️ 常吃食物 Top 5</div>
+            <div class="preference-item-list">
+                ${summary.favorite_foods.map(f => `
+                    <div class="preference-item">
+                        <span class="pref-name">${f.name}</span>
+                        <span class="pref-count">×${f.count}</span>
+                    </div>
+                `).join('')}
+            </div>
+        </div>`;
+    }
+
+    if (summary.favorite_exercises && summary.favorite_exercises.length > 0) {
+        html += `<div class="preference-section">
+            <div class="preference-section-title">🏃 常做运动 Top 5</div>
+            <div class="preference-item-list">
+                ${summary.favorite_exercises.map(e => `
+                    <div class="preference-item">
+                        <span class="pref-name">${e.name}</span>
+                        <span class="pref-count">×${e.count}</span>
+                    </div>
+                `).join('')}
+            </div>
+        </div>`;
+    }
+
+    if (summary.top_food_tags && summary.top_food_tags.length > 0) {
+        const tagNames = {
+            'high-iron': '高铁', 'high-magnesium': '高镁', 'high-calcium': '高钙',
+            'high-protein': '高蛋白', 'high-fiber': '高纤维', 'omega3': 'Omega-3',
+            'complex-carb': '复合碳水', 'anti-inflammatory': '抗炎', 'warm': '温热',
+            'light': '清淡', 'low-fat': '低脂', 'low-cal': '低卡',
+        };
+        html += `<div class="preference-section">
+            <div class="preference-section-title">🏷️ 偏好营养素</div>
+            <div class="preference-tags">
+                ${summary.top_food_tags.map(t => `
+                    <span class="preference-tag">${tagNames[t.tag] || t.tag}<span class="count">×${t.count}</span></span>
+                `).join('')}
+            </div>
+        </div>`;
+    }
+
+    if (summary.top_cravings && summary.top_cravings.length > 0) {
+        html += `<div class="preference-section">
+            <div class="preference-section-title">🍫 渴望模式</div>
+            <div class="preference-tags">
+                ${summary.top_cravings.map(c => `
+                    <span class="preference-tag">${c.keyword}<span class="count">×${c.count}</span></span>
+                `).join('')}
+            </div>
+        </div>`;
+    }
+
+    html += `<div class="preference-section">
+        <div class="preference-section-title">⭐ 方案评分</div>
+        <div class="preference-tags">
+            <span class="preference-tag">饮食方案 ${summary.avg_diet_rating ? summary.avg_diet_rating + '/5' : '暂无'}</span>
+            <span class="preference-tag">运动方案 ${summary.avg_exercise_rating ? summary.avg_exercise_rating + '/5' : '暂无'}</span>
+            <span class="preference-tag">记录 ${summary.total_food_logs} 餐 / ${summary.total_exercise_logs} 次运动</span>
+        </div>
+    </div>`;
+
+    if (suggestions && suggestions.length > 0) {
+        html += `<div class="preference-section">
+            <div class="preference-section-title">💡 个性化建议</div>
+            ${suggestions.map(s => `<div class="preference-suggestion">${s}</div>`).join('')}
+        </div>`;
+    }
+
+    if (!html) {
+        html = '<div class="empty-state">暂无数据，开始记录饮食和运动后，系统会学习你的偏好</div>';
+    }
+
+    content.innerHTML = html;
+}
+
+// ============================================================
+// 方案评价
+// ============================================================
+function setupRatingStars() {
+    document.querySelectorAll('.stars').forEach(container => {
+        const type = container.dataset.type;
+        const stars = container.querySelectorAll('.star');
+
+        stars.forEach(star => {
+            star.addEventListener('click', async () => {
+                const rating = parseInt(star.dataset.rating);
+                stars.forEach(s => s.classList.remove('selected'));
+                for (let i = 0; i < rating; i++) {
+                    stars[i].classList.add('selected');
+                }
+
+                // 提交评价
+                await apiPost('/api/recommendation-feedback', {
+                    type,
+                    rating,
+                    feedback: '',
+                    adjustments: ''
+                });
+                showToast(`已评价 ${rating} 星，方案将优化`);
+            });
+        });
+    });
+}
+
+// ============================================================
+// 搜索框选择辅助（兼容）
+// ============================================================
+function setupSearchSelect() {
+    // 搜索框选择功能已集成在 searchFoods / searchExercises 中
+}
+
+// ============================================================
+// 恋爱日历
+// ============================================================
+async function loadLoveCalendar() {
+    try {
+        const data = await apiGet('/api/love-calendar');
+        if (!data.success) return;
+
+        const container = document.getElementById('loveCalendarContainer');
+        if (!data.data) {
+            container.innerHTML = '<div class="empty-state">还没有设置恋爱日历，点击上方按钮设置</div>';
+            return;
+        }
+
+        const cal = data.data;
+        loveAnniversaryDate = cal.anniversary_date;
+        container.innerHTML = `
+            <div class="love-hero">
+                <div class="love-hero-title">我们已经在一起</div>
+                <div class="love-hero-days">${cal.days_together}</div>
+                <div class="love-hero-unit">天</div>
+                <div class="love-hero-names">❤️ ${cal.partner_name} ❤️</div>
+                <div class="love-hero-date">始于 ${cal.anniversary_date}</div>
+            </div>
+
+            <div class="love-stats-grid">
+                <div class="love-stat-card">
+                    <div class="love-stat-value">${cal.months_together}</div>
+                    <div class="love-stat-label">个月</div>
+                </div>
+                <div class="love-stat-card">
+                    <div class="love-stat-value">${cal.days_to_next_month !== null ? cal.days_to_next_month : '--'}</div>
+                    <div class="love-stat-label">天后月纪念</div>
+                    <div class="love-stat-sub">${cal.next_month_anniversary || ''}</div>
+                </div>
+                <div class="love-stat-card">
+                    <div class="love-stat-value">${cal.days_to_next_anniversary !== null ? cal.days_to_next_anniversary : '--'}</div>
+                    <div class="love-stat-label">天后周年</div>
+                    <div class="love-stat-sub">${cal.next_anniversary || ''}</div>
+                </div>
+                <div class="love-stat-card">
+                    <div class="love-stat-value">${Math.floor(cal.days_together / 7)}</div>
+                    <div class="love-stat-label">周</div>
+                </div>
+            </div>
+
+            <div class="love-calendar-grid">
+                <div class="love-calendar-header">
+                    <div class="love-calendar-title" id="loveCalendarTitle"></div>
+                    <div class="love-calendar-nav">
+                        <button onclick="changeLoveMonth(-1)">‹</button>
+                        <button onclick="changeLoveMonth(1)">›</button>
+                    </div>
+                </div>
+                <div class="love-calendar-weekdays">
+                    <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
+                </div>
+                <div class="love-calendar-days" id="loveCalendarDays"></div>
+            </div>
+        `;
+
+        // 渲染日历
+        renderLoveCalendar(loveCurrentMonth, cal.anniversary_date);
+    } catch (err) {
+        console.error('加载恋爱日历失败', err);
+    }
+}
+
+let loveCurrentMonth = new Date();
+let loveAnniversaryDate = null;
+
+function changeLoveMonth(delta) {
+    loveCurrentMonth.setMonth(loveCurrentMonth.getMonth() + delta);
+    renderLoveCalendar(loveCurrentMonth, loveAnniversaryDate);
+}
+
+function renderLoveCalendar(date, anniversaryDateStr) {
+    const year = date.getFullYear();
+    const month = date.getMonth();
+    document.getElementById('loveCalendarTitle').textContent = `${year}年${month + 1}月`;
+
+    const firstDay = new Date(year, month, 1);
+    const lastDay = new Date(year, month + 1, 0);
+    const startWeekday = firstDay.getDay();
+    const daysInMonth = lastDay.getDate();
+
+    const prevLastDay = new Date(year, month, 0).getDate();
+
+    const annivDate = anniversaryDateStr ? new Date(anniversaryDateStr) : null;
+    const today = new Date();
+    const todayStr = today.toISOString().split('T')[0];
+
+    let html = '';
+
+    // 上月填充
+    for (let i = startWeekday - 1; i >= 0; i--) {
+        html += `<div class="love-calendar-day other-month">${prevLastDay - i}</div>`;
+    }
+
+    // 当月
+    for (let d = 1; d <= daysInMonth; d++) {
+        const currentDate = new Date(year, month, d);
+        const dateStr = currentDate.toISOString().split('T')[0];
+        let cls = 'love-calendar-day';
+        if (dateStr === todayStr) cls += ' today';
+        if (annivDate && currentDate.getDate() === annivDate.getDate() && currentDate.getMonth() === annivDate.getMonth()) {
+            cls += ' anniversary';
+        }
+        html += `<div class="${cls}">${d}</div>`;
+    }
+
+    // 下月填充
+    const totalCells = startWeekday + daysInMonth;
+    const remaining = (7 - totalCells % 7) % 7;
+    for (let d = 1; d <= remaining; d++) {
+        html += `<div class="love-calendar-day other-month">${d}</div>`;
+    }
+
+    document.getElementById('loveCalendarDays').innerHTML = html;
+}
+
+function openLoveCalendarModal() {
+    // 预填充现有数据
+    apiGet('/api/love-calendar').then(data => {
+        if (data.success && data.data) {
+            document.getElementById('lovePartnerName').value = data.data.partner_name || '';
+            document.getElementById('loveAnniversaryDate').value = data.data.anniversary_date || '';
+            document.getElementById('loveNote').value = data.data.note || '';
+        }
+    });
+    openModal('loveCalendarModal');
+}
+
+async function submitLoveCalendar() {
+    const partnerName = document.getElementById('lovePartnerName').value.trim() || '宝贝';
+    const anniversaryDate = document.getElementById('loveAnniversaryDate').value;
+    const note = document.getElementById('loveNote').value.trim();
+
+    if (!anniversaryDate) {
+        showToast('请选择在一起日期', 'error');
+        return;
+    }
+
+    const result = await apiPost('/api/love-calendar', {
+        partner_name: partnerName,
+        anniversary_date: anniversaryDate,
+        note: note || null,
+    });
+
+    if (result.success) {
+        showToast('恋爱日历已保存 ❤️');
+        closeModal('loveCalendarModal');
+        loadLoveCalendar();
+    } else {
+        showToast(result.error || '保存失败', 'error');
+    }
+}
+
+// ============================================================
+// 地图足迹
+// ============================================================
+let leafletMap = null;
+let currentMapType = 'beijing';
+let mapMarkers = [];
+let mapClickLatLng = null;
+let selectedEmoji = '📍';
+
+const MAP_CONFIGS = {
+    beijing: {
+        center: [39.9042, 116.4074],
+        zoom: 11,
+        tileUrl: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    },
+    china: {
+        center: [35.0, 105.0],
+        zoom: 4,
+        tileUrl: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    },
+};
+
+function loadMapTab() {
+    if (!leafletMap) {
+        initLeafletMap();
+    } else {
+        // 刷新地图尺寸（从其他 tab 切回来时）
+        setTimeout(() => leafletMap.invalidateSize(), 100);
+    }
+    loadMarkers(currentMapType);
+}
+
+function initLeafletMap() {
+    const config = MAP_CONFIGS[currentMapType];
+    leafletMap = L.map('leafMap').setView(config.center, config.zoom);
+
+    L.tileLayer(config.tileUrl, {
+        attribution: '© OpenStreetMap',
+        maxZoom: 18,
+    }).addTo(leafletMap);
+
+    leafletMap.on('click', function(e) {
+        mapClickLatLng = e.latlng;
+        document.getElementById('markerLat').value = e.latlng.lat.toFixed(6);
+        document.getElementById('markerLng').value = e.latlng.lng.toFixed(6);
+        openAddMarkerModal();
+    });
+}
+
+function switchMapType(type) {
+    currentMapType = type;
+
+    // 更新按钮状态
+    document.querySelectorAll('.map-type-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.map === type);
+    });
+
+    // 清除旧标记
+    if (leafletMap) {
+        leafletMap.eachLayer(layer => {
+            if (layer instanceof L.Marker) {
+                leafletMap.removeLayer(layer);
+            }
+        });
+    }
+
+    // 重新初始化地图
+    const config = MAP_CONFIGS[type];
+    if (leafletMap) {
+        leafletMap.remove();
+    }
+    leafletMap = L.map('leafMap').setView(config.center, config.zoom);
+    L.tileLayer(config.tileUrl, {
+        attribution: '© OpenStreetMap',
+        maxZoom: 18,
+    }).addTo(leafletMap);
+
+    leafletMap.on('click', function(e) {
+        mapClickLatLng = e.latlng;
+        document.getElementById('markerLat').value = e.latlng.lat.toFixed(6);
+        document.getElementById('markerLng').value = e.latlng.lng.toFixed(6);
+        openAddMarkerModal();
+    });
+
+    loadMarkers(type);
+}
+
+async function loadMarkers(type) {
+    try {
+        const data = await apiGet(`/api/map-markers?type=${type}`);
+        if (!data.success) return;
+
+        mapMarkers = data.data;
+
+        // 清除已有标记
+        if (leafletMap) {
+            leafletMap.eachLayer(layer => {
+                if (layer instanceof L.Marker) {
+                    leafletMap.removeLayer(layer);
+                }
+            });
+        }
+
+        // 添加标记到地图
+        mapMarkers.forEach(m => {
+            const marker = L.marker([m.lat, m.lng]).addTo(leafletMap);
+            marker.bindPopup(`
+                <div class="popup-title">${m.emoji} ${m.name}</div>
+                ${m.note ? `<div class="popup-note">${m.note}</div>` : ''}
+                <div class="popup-delete" onclick="deleteMarker(${m.id})">删除标记</div>
+            `);
+        });
+
+        // 更新列表
+        renderMarkerList(mapMarkers);
+    } catch (err) {
+        console.error('加载标记失败', err);
+    }
+}
+
+function renderMarkerList(markers) {
+    const list = document.getElementById('markerList');
+    const count = document.getElementById('markerCount');
+    count.textContent = markers.length > 0 ? `(${markers.length})` : '';
+
+    if (markers.length === 0) {
+        list.innerHTML = '<div class="empty-state">暂无标记，点击地图添加你们去过的地方</div>';
+        return;
+    }
+
+    list.innerHTML = markers.map(m => `
+        <div class="marker-item">
+            <div class="marker-emoji">${m.emoji || '📍'}</div>
+            <div class="marker-info">
+                <div class="marker-name">${m.name}</div>
+                ${m.note ? `<div class="marker-note">${m.note}</div>` : ''}
+            </div>
+            <button class="marker-delete" onclick="deleteMarker(${m.id})" title="删除">✕</button>
+        </div>
+    `).join('');
+}
+
+function openAddMarkerModal() {
+    document.getElementById('markerName').value = '';
+    document.getElementById('markerNote').value = '';
+    selectedEmoji = '📍';
+    document.querySelectorAll('.emoji-option').forEach(el => {
+        el.classList.toggle('selected', el.dataset.emoji === '📍');
+    });
+    openModal('addMarkerModal');
+}
+
+// Emoji 选择器事件
+document.addEventListener('click', function(e) {
+    const opt = e.target.closest('.emoji-option');
+    if (opt) {
+        document.querySelectorAll('.emoji-option').forEach(el => el.classList.remove('selected'));
+        opt.classList.add('selected');
+        selectedEmoji = opt.dataset.emoji;
+    }
+});
+
+async function submitMapMarker() {
+    const name = document.getElementById('markerName').value.trim();
+    const note = document.getElementById('markerNote').value.trim();
+    const lat = parseFloat(document.getElementById('markerLat').value);
+    const lng = parseFloat(document.getElementById('markerLng').value);
+
+    if (!name) {
+        showToast('请填写地点名称', 'error');
+        return;
+    }
+    if (isNaN(lat) || isNaN(lng)) {
+        showToast('请先点击地图选择位置', 'error');
+        return;
+    }
+
+    const result = await apiPost('/api/map-markers', {
+        map_type: currentMapType,
+        lat,
+        lng,
+        name,
+        note: note || null,
+        emoji: selectedEmoji,
+    });
+
+    if (result.success) {
+        showToast('标记已添加 📍');
+        closeModal('addMarkerModal');
+        loadMarkers(currentMapType);
+    } else {
+        showToast(result.error || '添加失败', 'error');
+    }
+}
+
+async function deleteMarker(markerId) {
+    if (!confirm('确定删除这个标记吗？')) return;
+    const result = await apiDelete(`/api/map-markers/${markerId}`);
+    if (result.success) {
+        showToast('标记已删除');
+        loadMarkers(currentMapType);
+    }
+}

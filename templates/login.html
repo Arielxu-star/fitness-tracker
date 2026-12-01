@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>登录 - 她·减脂计划</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <style>
+        .auth-page {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(135deg, #fdf2f6 0%, #faf7fa 50%, #f0ebf5 100%);
+            padding: 20px;
+        }
+        .auth-card {
+            background: white;
+            border-radius: 24px;
+            box-shadow: 0 8px 40px rgba(232, 114, 156, 0.15);
+            width: 100%;
+            max-width: 420px;
+            padding: 40px 36px;
+            position: relative;
+            overflow: hidden;
+        }
+        .auth-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 4px;
+            background: linear-gradient(90deg, var(--primary), var(--secondary));
+        }
+        .auth-logo {
+            text-align: center;
+            margin-bottom: 32px;
+        }
+        .auth-logo .logo-icon {
+            font-size: 48px;
+            display: block;
+            margin-bottom: 12px;
+        }
+        .auth-logo .logo-text {
+            font-size: 22px;
+            font-weight: 700;
+            color: var(--text);
+        }
+        .auth-logo .logo-sub {
+            font-size: 13px;
+            color: var(--text-muted);
+            margin-top: 4px;
+        }
+        .auth-tabs {
+            display: flex;
+            background: var(--bg-soft);
+            border-radius: 12px;
+            padding: 4px;
+            margin-bottom: 24px;
+        }
+        .auth-tab {
+            flex: 1;
+            padding: 10px;
+            text-align: center;
+            border: none;
+            background: transparent;
+            border-radius: 10px;
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .auth-tab.active {
+            background: white;
+            color: var(--primary);
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+        }
+        .auth-form {
+            display: none;
+        }
+        .auth-form.active {
+            display: block;
+        }
+        .form-group {
+            margin-bottom: 16px;
+        }
+        .form-group label {
+            display: block;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            margin-bottom: 6px;
+        }
+        .form-group input,
+        .form-group select {
+            width: 100%;
+            padding: 12px 16px;
+            border: 2px solid var(--border);
+            border-radius: 12px;
+            font-size: 15px;
+            transition: border-color 0.2s;
+            outline: none;
+            background: var(--bg);
+        }
+        .form-group input:focus,
+        .form-group select:focus {
+            border-color: var(--primary);
+        }
+        .form-group input::placeholder {
+            color: var(--text-muted);
+        }
+        .btn-primary {
+            width: 100%;
+            padding: 14px;
+            background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+            color: white;
+            border: none;
+            border-radius: 12px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.15s, box-shadow 0.15s;
+            margin-top: 8px;
+        }
+        .btn-primary:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 16px rgba(232, 114, 156, 0.35);
+        }
+        .btn-primary:active {
+            transform: translateY(0);
+        }
+        .btn-primary:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+        }
+        .auth-message {
+            padding: 10px 14px;
+            border-radius: 10px;
+            font-size: 13px;
+            margin-bottom: 16px;
+            display: none;
+        }
+        .auth-message.error {
+            display: block;
+            background: #fef2f2;
+            color: var(--danger);
+            border: 1px solid #fecaca;
+        }
+        .auth-message.success {
+            display: block;
+            background: #f0fdf4;
+            color: #16a34a;
+            border: 1px solid #bbf7d0;
+        }
+        .auth-footer {
+            text-align: center;
+            margin-top: 20px;
+            font-size: 13px;
+            color: var(--text-muted);
+        }
+        .gender-select {
+            display: flex;
+            gap: 12px;
+        }
+        .gender-option {
+            flex: 1;
+            padding: 12px;
+            border: 2px solid var(--border);
+            border-radius: 12px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .gender-option:hover {
+            border-color: var(--primary-light);
+        }
+        .gender-option.selected {
+            border-color: var(--primary);
+            background: var(--bg-soft);
+        }
+        .gender-option .emoji {
+            font-size: 24px;
+            display: block;
+            margin-bottom: 4px;
+        }
+        .gender-option .label {
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+    </style>
+</head>
+<body>
+    <div class="auth-page">
+        <div class="auth-card">
+            <div class="auth-logo">
+                <span class="logo-icon">🥗</span>
+                <div class="logo-text">她·减脂计划</div>
+                <div class="logo-sub">经期友好的智能饮食运动管理</div>
+            </div>
+
+            <div class="auth-tabs">
+                <button class="auth-tab active" id="loginTab" onclick="switchTab('login')">登录</button>
+                <button class="auth-tab" id="registerTab" onclick="switchTab('register')">注册</button>
+            </div>
+
+            <div class="auth-message" id="authMessage"></div>
+
+            <!-- 登录表单 -->
+            <form class="auth-form active" id="loginForm" onsubmit="event.preventDefault(); handleLogin(event);">
+                <div class="form-group">
+                    <label>用户名</label>
+                    <input type="text" id="loginUsername" placeholder="请输入用户名" required>
+                </div>
+                <div class="form-group">
+                    <label>密码</label>
+                    <input type="password" id="loginPassword" placeholder="请输入密码" required>
+                </div>
+                <button type="submit" class="btn-primary" id="loginBtn">登录</button>
+            </form>
+
+            <!-- 注册表单 -->
+            <form class="auth-form" id="registerForm" onsubmit="event.preventDefault(); handleRegister(event);">
+                <div class="form-group">
+                    <label>用户名</label>
+                    <input type="text" id="regUsername" placeholder="2-20 个字符" required>
+                </div>
+                <div class="form-group">
+                    <label>密码</label>
+                    <input type="password" id="regPassword" placeholder="至少 6 位" required>
+                </div>
+                <div class="form-group">
+                    <label>昵称（可选）</label>
+                    <input type="text" id="regDisplayName" placeholder="显示名称">
+                </div>
+                <div class="form-group">
+                    <label>性别</label>
+                    <div class="gender-select">
+                        <div class="gender-option selected" data-gender="female" onclick="selectGender(this)">
+                            <span class="emoji">👩</span>
+                            <span class="label">女生</span>
+                        </div>
+                        <div class="gender-option" data-gender="male" onclick="selectGender(this)">
+                            <span class="emoji">👨</span>
+                            <span class="label">男生</span>
+                        </div>
+                    </div>
+                </div>
+                <button type="submit" class="btn-primary" id="registerBtn">注册并登录</button>
+            </form>
+
+            <div class="auth-footer">
+                注册即表示同意服务条款
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let selectedGender = 'female';
+
+        function switchTab(tab) {
+            document.getElementById('loginTab').classList.toggle('active', tab === 'login');
+            document.getElementById('registerTab').classList.toggle('active', tab === 'register');
+            document.getElementById('loginForm').classList.toggle('active', tab === 'login');
+            document.getElementById('registerForm').classList.toggle('active', tab === 'register');
+            hideMessage();
+        }
+
+        function selectGender(el) {
+            document.querySelectorAll('.gender-option').forEach(el => el.classList.remove('selected'));
+            el.classList.add('selected');
+            selectedGender = el.dataset.gender;
+        }
+
+        function showMessage(msg, type) {
+            const el = document.getElementById('authMessage');
+            el.textContent = msg;
+            el.className = 'auth-message ' + type;
+        }
+
+        function hideMessage() {
+            const el = document.getElementById('authMessage');
+            el.className = 'auth-message';
+            el.textContent = '';
+        }
+
+        async function handleLogin(e) {
+            e.preventDefault();
+            hideMessage();
+            const btn = document.getElementById('loginBtn');
+            btn.disabled = true;
+            btn.textContent = '登录中...';
+
+            try {
+                const res = await fetch('/api/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        username: document.getElementById('loginUsername').value,
+                        password: <REDACTED>'loginPassword').value
+                    })
+                });
+                const data = await res.json();
+
+                if (data.success) {
+                    showMessage('登录成功，正在跳转...', 'success');
+                    setTimeout(() => window.location.href = '/', 500);
+                } else {
+                    showMessage(data.error || '登录失败', 'error');
+                }
+            } catch (err) {
+                showMessage('网络错误，请重试', 'error');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '登录';
+            }
+            return false;
+        }
+
+        async function handleRegister(e) {
+            e.preventDefault();
+            hideMessage();
+            const btn = document.getElementById('registerBtn');
+            btn.disabled = true;
+            btn.textContent = '注册中...';
+
+            try {
+                const res = await fetch('/api/register', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        username: document.getElementById('regUsername').value,
+                        password: <REDACTED>'regPassword').value,
+                        display_name: document.getElementById('regDisplayName').value || undefined,
+                        gender: selectedGender
+                    })
+                });
+                const data = await res.json();
+
+                if (data.success) {
+                    showMessage('注册成功，正在跳转...', 'success');
+                    setTimeout(() => window.location.href = '/', 500);
+                } else {
+                    showMessage(data.error || '注册失败', 'error');
+                }
+            } catch (err) {
+                showMessage('网络错误，请重试', 'error');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '注册并登录';
+            }
+            return false;
+        }
+
+        // 如果已登录，直接跳转
+        fetch('/api/me').then(r => r.json()).then(data => {
+            if (data.logged_in) {
+                window.location.href = '/';
+            }
+        });
+    </script>
+</body>
+</html>
