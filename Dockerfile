@@ -17,5 +17,5 @@ RUN mkdir -p /app/data/uploads
 # 暴露端口
 EXPOSE 5000
 
-# 启动命令（Railway 会注入 PORT 环境变量）
-CMD ["sh", "-c", "gunicorn --bind 0.0.0.0:${PORT:-5000} --workers 2 --timeout 120 wsgi:app"]
+# 启动命令（保持 5000 端口，与 Railway 服务配置一致）
+CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "2", "--timeout", "120", "wsgi:app"]
