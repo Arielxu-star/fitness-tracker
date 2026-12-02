@@ -112,6 +112,7 @@ CREATE TABLE IF NOT EXISTS food_logs (
     photo_path TEXT,
     notes TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id)
 );
 
@@ -128,6 +129,7 @@ CREATE TABLE IF NOT EXISTS exercise_logs (
     intensity TEXT DEFAULT 'medium',
     notes TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id)
 );
 
@@ -330,17 +332,23 @@ def _migrate_legacy(conn):
     # 旧版 daily_feedback 的 UNIQUE 约束可能只有 date，需要迁移
     # SQLite 不支持修改约束，如果旧数据有重复就保留
 
-    # map_markers 后续新增字段：visit_date（到访日期）、updated_at（修改时间）
+    # 后续新增字段的迁移（仅对旧库补列）
     # 注意：SQLite 在表中已有数据行时，不允许 ADD COLUMN 使用非恒定默认值
     # （如 CURRENT_TIMESTAMP），会报 "Cannot add a column with non-constant
     # default"。因此迁移时用普通 TIMESTAMP（可为 NULL），
-    # 写入时间由 update_map_marker 显式赋值。
-    mm_cols = [r["name"] for r in conn.execute("PRAGMA table_info(map_markers)").fetchall()]
-    for col, ddl in (("visit_date", "DATE"),
-                     ("updated_at", "TIMESTAMP")):
-        if col not in mm_cols:
+    # 写入时间由对应的 update_* 函数显式赋值。
+    extra_columns = {
+        "map_markers": (("visit_date", "DATE"), ("updated_at", "TIMESTAMP")),
+        "food_logs": (("updated_at", "TIMESTAMP"),),
+        "exercise_logs": (("updated_at", "TIMESTAMP"),),
+    }
+    for table, col_defs in extra_columns.items():
+        existing = [r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+        for col, ddl in col_defs:
+            if col in existing:
+                continue
             try:
-                conn.execute(f"ALTER TABLE map_markers ADD COLUMN {col} {ddl}")
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
             except sqlite3.OperationalError as e:
                 # 只有"列已存在"才算正常，其他错误必须抛出，避免静默漏迁移
                 if "duplicate column name" not in str(e).lower():
@@ -413,6 +421,29 @@ def get_foods_by_tags(tags, limit=30):
             break
     conn.close()
     return results
+
+
+def get_foods_by_categories(categories, limit=80):
+    """按类别获取食物（用于早/午/晚餐的类别偏好）"""
+    cats = [c for c in (categories or ()) if c]
+    if not cats:
+        return []
+    conn = get_conn()
+    placeholders = ",".join("?" for _ in cats)
+    rows = conn.execute(
+        f"SELECT * FROM foods WHERE category IN ({placeholders}) ORDER BY id LIMIT ?",
+        (*cats, limit),
+    ).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_period_logs(user_id, limit=12):
+    """获取用户经期记录（按开始日期倒序）"""
+    return query(
+        "SELECT * FROM period_logs WHERE user_id=? ORDER BY start_date DESC, id DESC LIMIT ?",
+        (user_id, limit),
+    )
 
 
 def get_daily_summary(target_date, user_id=1):

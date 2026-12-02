@@ -830,6 +830,50 @@ body {
     color: var(--danger);
 }
 
+.log-edit {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 1rem;
+    padding: 4px;
+    transition: color 0.2s;
+}
+
+.log-edit:hover {
+    color: var(--primary);
+}
+
+/* ===== 经期记录列表 ===== */
+.period-list {
+    margin-top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.period-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    background: var(--bg-soft);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+}
+
+.period-name {
+    font-size: 0.9rem;
+    font-weight: 500;
+}
+
+.period-meta {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    margin-top: 2px;
+}
+
 .empty-state {
     text-align: center;
     padding: 40px;
@@ -1845,6 +1889,78 @@ body {
     font-size: 0.8rem;
     z-index: 10;
     pointer-events: none;
+}
+
+.map-search-bar {
+    position: relative;
+    display: flex;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+#mapSearchInput {
+    flex: 1;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 0.9rem;
+    background: var(--bg-card);
+    color: var(--text);
+}
+
+#mapSearchInput:focus {
+    outline: none;
+    border-color: var(--primary);
+}
+
+.map-search-results {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 48px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    box-shadow: var(--shadow);
+    max-height: 300px;
+    overflow-y: auto;
+    z-index: 20;
+    display: none;
+}
+
+.map-search-results.active {
+    display: block;
+}
+
+.map-search-item {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+}
+
+.map-search-item:last-child {
+    border-bottom: none;
+}
+
+.map-search-item:hover {
+    background: var(--bg-soft);
+}
+
+.poi-name {
+    font-size: 0.9rem;
+    font-weight: 500;
+}
+
+.poi-addr {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    margin-top: 2px;
+}
+
+.map-search-tip {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    cursor: default;
 }
 
 .marker-list-section {

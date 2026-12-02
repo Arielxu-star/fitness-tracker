@@ -48,8 +48,12 @@ def load_config():
             with open(CONFIG_PATH, "r", encoding="utf-8") as f:
                 user_cfg = json.load(f)
             for section, values in user_cfg.items():
-                if section in cfg and isinstance(values, dict):
-                    cfg[section].update(values)
+                if isinstance(values, dict):
+                    if section in cfg:
+                        cfg[section].update(values)
+                    else:
+                        # 保留未知配置段（如 amap），避免保存时把其它模块的配置抹掉
+                        cfg[section] = values
         except (json.JSONDecodeError, IOError):
             pass
     # 环境变量覆盖

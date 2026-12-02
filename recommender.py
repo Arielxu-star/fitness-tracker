@@ -3,9 +3,10 @@
 推荐引擎：基于月经周期四阶段 + 身体数据 + 反馈历史，生成每日饮食/运动方案
 """
 from datetime import date, datetime, timedelta
-from database import query_one, query, get_foods_by_tags
+from database import query_one, query, get_foods_by_tags, get_foods_by_categories
 from data import PHASE_NUTRIENT_TAGS
-from preference_engine import get_engine as get_preference_engine
+from preference_engine import (get_engine as get_preference_engine,
+                              MEAL_CATEGORY_AFFINITY)
 
 # ============================================================
 # 周期阶段判定
@@ -380,19 +381,31 @@ def recommend_diet(target_date, profile, phase_info, user_id=1):
         "snack": "snack",
     }
 
-    def pick_foods(tags, limit=4, meal_type=None):
-        # 获取更多候选（扩大池子确保常吃食物不被遗漏）
-        candidates = get_foods_by_tags(tags, limit=limit * 10)
+    def pick_foods(tags, limit=4, meal_type=None, used_foods=None):
+        # 候选池 = 阶段标签命中 + 该餐次偏好的类别，保证早/午/晚餐各有侧重
+        candidates = get_foods_by_tags(tags, limit=limit * 20)
+        seen_ids = {c["id"] for c in candidates}
+        for extra in get_foods_by_categories(
+                MEAL_CATEGORY_AFFINITY.get(meal_type, {}).keys(), limit=limit * 20):
+            if extra["id"] not in seen_ids:
+                seen_ids.add(extra["id"])
+                candidates.append(extra)
         if not candidates:
             return []
         ranked = engine.rank_foods(candidates, phase, meal_type=meal_type,
-                                    recent_foods=recent_foods, top_n=limit)
+                                    recent_foods=recent_foods,
+                                    used_foods=used_foods, top_n=limit)
         return ranked
 
     meals = {}
+    used_foods = set()
     for key in ["breakfast", "lunch", "dinner", "snack"]:
-        meals[key] = pick_foods(template[f"{key}_tags"], 4 if key != "snack" else 3,
-                               meal_type=meal_type_map[key])
+        picked = pick_foods(template[f"{key}_tags"],
+                            3 if key == "snack" else 4,
+                            meal_type=meal_type_map[key],
+                            used_foods=used_foods)
+        meals[key] = picked
+        used_foods.update(f["name"] for f in picked)
 
     recommendations = {
         "calorie_target": calorie_target,

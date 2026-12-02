@@ -266,7 +266,13 @@
                 <div class="map-type-tabs">
                     <button class="map-type-btn active" data-map="beijing" onclick="switchMapType('beijing')">📍 北京地图</button>
                     <button class="map-type-btn" data-map="china" onclick="switchMapType('china')">🇨🇳 中国地图</button>
+                    <button class="map-type-btn" id="mapLayerBtn" onclick="toggleMapLayer()" title="切换底图">🗺️ 矢量</button>
                 </div>
+            </div>
+            <div class="map-search-bar" id="mapSearchBar">
+                <input type="text" id="mapSearchInput" placeholder="🔍 搜索地标 / 地点（如：故宫博物院）" autocomplete="off" oninput="onMapSearchInput(this.value)">
+                <button class="btn btn-secondary btn-sm" onclick="openAmapConfigModal()" title="地图设置">⚙️</button>
+                <div class="map-search-results" id="mapSearchResults"></div>
             </div>
             <div class="map-container" id="mapContainer">
                 <div class="map-hint" id="mapHint">点击地图添加标记</div>
@@ -292,6 +298,7 @@
             <div class="period-section">
                 <div class="section-title">🩸 经期记录</div>
                 <button class="btn btn-secondary" onclick="openPeriodModal()">+ 记录经期</button>
+                <div class="period-list" id="periodList"></div>
             </div>
         </div>
     </main>
@@ -416,6 +423,100 @@
         </div>
     </div>
 
+    <!-- ===== 编辑饮食弹窗 ===== -->
+    <div class="modal" id="editFoodModal">
+        <div class="modal-overlay" onclick="closeModal('editFoodModal')"></div>
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>✏️ 编辑饮食</h3>
+                <button class="modal-close" onclick="closeModal('editFoodModal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="editFoodId">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>日期</label>
+                        <input type="date" id="editFoodDate">
+                    </div>
+                    <div class="form-group">
+                        <label>餐次</label>
+                        <select id="editMealType">
+                            <option value="breakfast">早餐</option>
+                            <option value="lunch">午餐</option>
+                            <option value="dinner">晚餐</option>
+                            <option value="snack">加餐</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>食物名称</label>
+                        <input type="text" id="editFoodName" placeholder="如：鸡胸肉" maxlength="50">
+                    </div>
+                    <div class="form-group">
+                        <label>数量</label>
+                        <input type="number" id="editFoodAmount" min="1">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>单位</label>
+                    <select id="editFoodUnit">
+                        <option value="g">克(g)</option>
+                        <option value="ml">毫升(ml)</option>
+                        <option value="个">个</option>
+                        <option value="份">份</option>
+                        <option value="碗">碗</option>
+                        <option value="杯">杯</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('editFoodModal')">取消</button>
+                <button class="btn btn-primary" onclick="submitEditFoodLog()">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== 编辑运动弹窗 ===== -->
+    <div class="modal" id="editExerciseModal">
+        <div class="modal-overlay" onclick="closeModal('editExerciseModal')"></div>
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>✏️ 编辑运动</h3>
+                <button class="modal-close" onclick="closeModal('editExerciseModal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="editExerciseId">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>日期</label>
+                        <input type="date" id="editExerciseDate">
+                    </div>
+                    <div class="form-group">
+                        <label>强度</label>
+                        <select id="editExerciseIntensity">
+                            <option value="low">低强度</option>
+                            <option value="medium">中等强度</option>
+                            <option value="high">高强度</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label>运动名称</label>
+                    <input type="text" id="editExerciseName" placeholder="如：快走" maxlength="50">
+                </div>
+                <div class="form-group">
+                    <label>时长（分钟）</label>
+                    <input type="number" id="editExerciseDuration" min="1">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('editExerciseModal')">取消</button>
+                <button class="btn btn-primary" onclick="submitEditExerciseLog()">保存</button>
+            </div>
+        </div>
+    </div>
+
     <!-- ===== 体重记录弹窗 ===== -->
     <div class="modal" id="bodyLogModal">
         <div class="modal-overlay" onclick="closeModal('bodyLogModal')"></div>
@@ -514,6 +615,36 @@
             <div class="modal-footer">
                 <button class="btn btn-secondary" onclick="testVisionConfig()">测试连接</button>
                 <button class="btn btn-primary" onclick="saveVisionConfig()">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== 高德地图配置弹窗 ===== -->
+    <div class="modal" id="amapConfigModal">
+        <div class="modal-overlay" onclick="closeModal('amapConfigModal')"></div>
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>🗺️ 高德地图设置</h3>
+                <button class="modal-close" onclick="closeModal('amapConfigModal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="vision-status not-configured" id="amapStatus">⚠️ 未配置 Key 时，底图仍为高德实时路网，但无法使用地标搜索</div>
+                <div class="form-group">
+                    <label>JS API Key</label>
+                    <input type="text" id="amapKey" placeholder="高德开放平台 → 应用管理 → Web端(JS API) Key">
+                </div>
+                <div class="form-group">
+                    <label>安全密钥 securityJsCode</label>
+                    <input type="text" id="amapSecurityCode" placeholder="2021 年后创建的 Key 需要填写">
+                </div>
+                <div class="vision-provider-guide">
+                    <strong>💡 如何获取：</strong>到 <a href="https://lbs.amap.com" target="_blank">高德开放平台</a> 注册并创建「Web端(JS API)」应用，
+                    把 Key 和安全密钥粘贴到上面即可使用地标搜索。
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" onclick="closeModal('amapConfigModal')">取消</button>
+                <button class="btn btn-primary" onclick="saveAmapConfig()">保存</button>
             </div>
         </div>
     </div>

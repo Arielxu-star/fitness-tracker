@@ -22,11 +22,12 @@ from database import (
     add_buddy, get_buddies, remove_buddy, get_buddy_logs, get_buddy_summary,
     get_love_calendar, save_love_calendar,
     get_map_markers, add_map_marker, update_map_marker, get_map_marker,
-    delete_map_marker
+    delete_map_marker, get_period_logs
 )
 from recommender import (generate_daily_plan, get_phase_info, PHASE_NAMES,
                          calc_bmr, calc_tdee, calc_metabolism)
 from vision_recognition import get_recognizer, load_config as load_vision_config, save_config as save_vision_config
+from map_config import load_config as load_map_config, save_config as save_map_config
 from preference_engine import get_engine as get_preference_engine
 
 app = Flask(__name__)
@@ -494,6 +495,73 @@ def delete_food_log_api(log_id):
     return json_response({"success": True, "message": "已删除"})
 
 
+@app.route("/api/food-logs/<int:log_id>", methods=["PUT"])
+@login_required
+def update_food_log_api(log_id):
+    log = query_one("SELECT * FROM food_logs WHERE id=?", (log_id,))
+    if not log or log["user_id"] != get_current_user_id():
+        return json_response({"error": "无权操作"}, 403)
+
+    data = request.get_json()
+    if not data:
+        return json_response({"error": "无数据"}, 400)
+
+    food_name = (data.get("food_name") or log["food_name"] or "").strip()
+    if not food_name:
+        return json_response({"error": "缺少食物名称"}, 400)
+    if len(food_name) > 50:
+        return json_response({"error": "食物名称过长（最多 50 字）"}, 400)
+
+    target_date = data.get("date") or log["date"]
+    if not is_valid_date(target_date):
+        return bad_date()
+    amount = to_float(data.get("amount"), log["amount"])
+    if amount is None or amount <= 0 or amount > 100000:
+        return json_response({"error": "数量必须大于 0"}, 400)
+    unit = (data.get("unit") or log["unit"] or "g").strip()[:10] or "g"
+    meal_type = data.get("meal_type") or log["meal_type"]
+    if meal_type not in ("breakfast", "lunch", "dinner", "snack"):
+        return json_response({"error": "无效的餐次"}, 400)
+    notes = (data.get("notes") if "notes" in data else log["notes"]) or ""
+    notes = notes.strip()[:200]
+
+    # 命中食物库时按克数比例重算营养（与新增逻辑一致）
+    food = query_one("SELECT * FROM foods WHERE name=?", (food_name,))
+    if food:
+        base_amount = food["amount"] or 100
+        ratio = amount / base_amount if base_amount else 1
+
+        def _nut(field):
+            v = to_float(food.get(field))
+            return round(v * ratio, 1) if v is not None else 0
+
+        kcal = _nut("kcal")
+        protein = _nut("protein")
+        fat = _nut("fat")
+        carbs = _nut("carbs")
+    else:
+        kcal = clamp(to_float(data.get("kcal"), log["kcal"]), 0, 5000, 0)
+        protein = clamp(to_float(data.get("protein"), log["protein"]), 0, 500, 0)
+        fat = clamp(to_float(data.get("fat"), log["fat"]), 0, 300, 0)
+        carbs = clamp(to_float(data.get("carbs"), log["carbs"]), 0, 1000, 0)
+
+    execute(
+        """UPDATE food_logs
+           SET date=?, food_name=?, amount=?, unit=?, kcal=?, protein=?,
+               fat=?, carbs=?, meal_type=?, notes=?, updated_at=CURRENT_TIMESTAMP
+           WHERE id=?""",
+        (target_date, food_name, amount, unit, kcal, protein, fat, carbs,
+         meal_type, notes, log_id)
+    )
+
+    return json_response({
+        "success": True,
+        "message": "已更新",
+        "data": {"id": log_id, "kcal": kcal, "protein": protein,
+                  "fat": fat, "carbs": carbs}
+    })
+
+
 # ============================================================
 # 运动搜索 & 记录 API
 # ============================================================
@@ -595,6 +663,68 @@ def delete_exercise_log_api(log_id):
         return json_response({"error": "无权操作"}, 403)
     execute("DELETE FROM exercise_logs WHERE id=?", (log_id,))
     return json_response({"success": True, "message": "已删除"})
+
+
+@app.route("/api/exercise-logs/<int:log_id>", methods=["PUT"])
+@login_required
+def update_exercise_log_api(log_id):
+    log = query_one("SELECT * FROM exercise_logs WHERE id=?", (log_id,))
+    if not log or log["user_id"] != get_current_user_id():
+        return json_response({"error": "无权操作"}, 403)
+
+    data = request.get_json()
+    if not data:
+        return json_response({"error": "无数据"}, 400)
+
+    exercise_name = (data.get("exercise_name") or log["exercise_name"] or "").strip()
+    if not exercise_name:
+        return json_response({"error": "缺少运动名称"}, 400)
+    if len(exercise_name) > 50:
+        return json_response({"error": "运动名称过长（最多 50 字）"}, 400)
+
+    target_date = data.get("date") or log["date"]
+    if not is_valid_date(target_date):
+        return bad_date()
+    duration_min = to_float(data.get("duration_min"), log["duration_min"])
+    if duration_min is None or duration_min <= 0 or duration_min > 1440:
+        return json_response({"error": "运动时长必须大于 0 且不超过 1440 分钟"}, 400)
+    intensity = data.get("intensity") or log["intensity"] or "medium"
+    if intensity not in ("low", "medium", "high"):
+        return json_response({"error": "无效的运动强度"}, 400)
+    notes = (data.get("notes") if "notes" in data else log["notes"]) or ""
+    notes = notes.strip()[:200]
+
+    # 按运动库/体重重算消耗（与新增逻辑一致）
+    profile = get_profile()
+    weight = to_float(profile.get("weight_kg"), 52) if profile else 52
+    if weight is None or weight <= 0:
+        weight = 52
+
+    ex = query_one("SELECT * FROM exercises WHERE name=?", (exercise_name,))
+    if ex:
+        met = to_float(ex.get("met"), 5.0)
+        if met is None or met <= 0:
+            met = 5.0
+    else:
+        met = clamp(to_float(data.get("met"), log.get("met") or 5.0), 1.0, 20.0, 5.0)
+
+    intensity_factor = {"low": 0.85, "medium": 1.0, "high": 1.15}.get(intensity, 1.0)
+    calories_burned = round(met * intensity_factor * weight * (duration_min / 60), 1)
+
+    execute(
+        """UPDATE exercise_logs
+           SET date=?, exercise_name=?, duration_min=?, calories_burned=?,
+               intensity=?, notes=?, updated_at=CURRENT_TIMESTAMP
+           WHERE id=?""",
+        (target_date, exercise_name, duration_min, calories_burned,
+         intensity, notes, log_id)
+    )
+
+    return json_response({
+        "success": True,
+        "message": "已更新",
+        "data": {"id": log_id, "calories_burned": calories_burned}
+    })
 
 
 # ============================================================
@@ -1025,6 +1155,23 @@ def add_period_api():
     return json_response({"success": True, "message": "经期记录已保存"})
 
 
+@app.route("/api/period", methods=["GET"])
+@login_required
+def get_period_logs_api():
+    logs = get_period_logs(get_current_user_id())
+    return json_response({"success": True, "data": logs})
+
+
+@app.route("/api/period/<int:log_id>", methods=["DELETE"])
+@login_required
+def delete_period_log_api(log_id):
+    log = query_one("SELECT user_id FROM period_logs WHERE id=?", (log_id,))
+    if not log or log["user_id"] != get_current_user_id():
+        return json_response({"error": "无权操作"}, 403)
+    execute("DELETE FROM period_logs WHERE id=?", (log_id,))
+    return json_response({"success": True, "message": "已删除"})
+
+
 # ============================================================
 # 搭子/好友 API
 # ============================================================
@@ -1288,6 +1435,43 @@ def delete_map_marker_api(marker_id):
         return json_response({"error": "标记不存在或无权删除"}, 404)
     delete_map_marker(marker_id, get_current_user_id())
     return json_response({"success": True, "message": "标记已删除"})
+
+
+# ============================================================
+# 高德地图配置 API
+# ============================================================
+@app.route("/api/amap-config", methods=["GET"])
+@login_required
+def get_amap_config_api():
+    """获取高德地图配置（JS API Key 需下发到浏览器才能加载地图 SDK）"""
+    cfg = load_map_config()
+    amap = cfg.get("amap", {})
+    return json_response({
+        "success": True,
+        "data": {
+            "configured": bool(amap.get("key")),
+            "key": amap.get("key", ""),
+            "security_code": amap.get("security_code", ""),
+            "enabled": bool(amap.get("enabled")),
+        }
+    })
+
+
+@app.route("/api/amap-config", methods=["PUT"])
+@login_required
+def update_amap_config_api():
+    data = request.get_json() or {}
+    cfg = load_map_config()
+
+    amap = cfg.get("amap", {})
+    if "key" in data:
+        amap["key"] = str(data["key"] or "").strip()[:64]
+        amap["enabled"] = bool(amap["key"])
+    if "security_code" in data:
+        amap["security_code"] = str(data["security_code"] or "").strip()[:64]
+
+    save_map_config({"amap": amap})
+    return json_response({"success": True, "message": "高德地图配置已更新", "data": {"configured": bool(amap["key"])}})
 
 
 # ============================================================

@@ -110,7 +110,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
         if (btn.dataset.tab === 'buddy') loadBuddies();
         if (btn.dataset.tab === 'love') loadLoveCalendar();
         if (btn.dataset.tab === 'map') loadMapTab();
-        if (btn.dataset.tab === 'profile') loadProfile();
+        if (btn.dataset.tab === 'profile') { loadProfile(); loadPeriodLogs(); }
     });
 });
 
@@ -496,13 +496,17 @@ function updateMacroBars(protein, fat, carbs, targetP, targetF, targetC) {
 // ============================================================
 // 饮食记录
 // ============================================================
+let foodLogsCache = [];
+let exerciseLogsCache = [];
+
 async function loadFoodLogs() {
     try {
         const logs = await apiGet(`/api/food-logs?date=${today()}`);
         if (!logs.success) return;
 
+        foodLogsCache = Array.isArray(logs.data) ? logs.data : [];
         const list = document.getElementById('foodLogList');
-        if (logs.data.length === 0) {
+        if (foodLogsCache.length === 0) {
             list.innerHTML = '<div class="empty-state">暂无记录，点击上方按钮添加</div>';
             return;
         }
@@ -510,7 +514,7 @@ async function loadFoodLogs() {
         const mealIcons = { breakfast: '🌅', lunch: '☀️', dinner: '🌙', snack: '🍎' };
         const mealNames = { breakfast: '早餐', lunch: '午餐', dinner: '晚餐', snack: '加餐' };
 
-        list.innerHTML = logs.data.map(log => `
+        list.innerHTML = foodLogsCache.map(log => `
             <div class="log-item">
                 <div class="log-icon">${mealIcons[log.meal_type] || '🍽️'}</div>
                 <div class="log-info">
@@ -519,12 +523,56 @@ async function loadFoodLogs() {
                 </div>
                 <div class="log-kcal">${Math.round(log.kcal)}</div>
                 <div class="log-actions">
+                    <button class="log-edit" onclick="openEditFoodLog(${log.id})" title="编辑">✏️</button>
                     <button class="log-delete" onclick="deleteFoodLog(${log.id})" title="删除">✕</button>
                 </div>
             </div>
         `).join('');
     } catch (err) {
         console.error('加载饮食记录失败', err);
+    }
+}
+
+function openEditFoodLog(id) {
+    const log = (foodLogsCache || []).find(l => l.id === id);
+    if (!log) {
+        showToast('记录不存在，请刷新后重试', 'error');
+        return;
+    }
+    document.getElementById('editFoodId').value = log.id;
+    document.getElementById('editFoodDate').value = log.date || today();
+    document.getElementById('editMealType').value = log.meal_type || 'snack';
+    document.getElementById('editFoodName').value = log.food_name || '';
+    document.getElementById('editFoodAmount').value = log.amount ?? 100;
+    document.getElementById('editFoodUnit').value = log.unit || 'g';
+    openModal('editFoodModal');
+}
+
+async function submitEditFoodLog() {
+    const id = parseInt(document.getElementById('editFoodId').value);
+    if (!id) return;
+    const name = document.getElementById('editFoodName').value.trim();
+    if (!name) {
+        showToast('请输入食物名称', 'error');
+        return;
+    }
+    const data = {
+        food_name: name,
+        amount: parseFloat(document.getElementById('editFoodAmount').value) || 100,
+        unit: document.getElementById('editFoodUnit').value,
+        meal_type: document.getElementById('editMealType').value,
+        date: document.getElementById('editFoodDate').value || today(),
+    };
+
+    const result = await apiPut(`/api/food-logs/${id}`, data);
+    if (!result) return;
+    if (result.success) {
+        showToast('饮食记录已更新');
+        closeModal('editFoodModal');
+        loadFoodLogs();
+        loadDailySummary();
+    } else {
+        showToast(result.error || '更新失败', 'error');
     }
 }
 
@@ -544,13 +592,14 @@ async function loadExerciseLogs() {
         const logs = await apiGet(`/api/exercise-logs?date=${today()}`);
         if (!logs.success) return;
 
+        exerciseLogsCache = Array.isArray(logs.data) ? logs.data : [];
         const list = document.getElementById('exerciseLogList');
-        if (logs.data.length === 0) {
+        if (exerciseLogsCache.length === 0) {
             list.innerHTML = '<div class="empty-state">暂无记录，点击上方按钮添加</div>';
             return;
         }
 
-        list.innerHTML = logs.data.map(log => `
+        list.innerHTML = exerciseLogsCache.map(log => `
             <div class="log-item">
                 <div class="log-icon">🏃</div>
                 <div class="log-info">
@@ -559,12 +608,54 @@ async function loadExerciseLogs() {
                 </div>
                 <div class="log-kcal">${Math.round(log.calories_burned)}</div>
                 <div class="log-actions">
+                    <button class="log-edit" onclick="openEditExerciseLog(${log.id})" title="编辑">✏️</button>
                     <button class="log-delete" onclick="deleteExerciseLog(${log.id})" title="删除">✕</button>
                 </div>
             </div>
         `).join('');
     } catch (err) {
         console.error('加载运动记录失败', err);
+    }
+}
+
+function openEditExerciseLog(id) {
+    const log = (exerciseLogsCache || []).find(l => l.id === id);
+    if (!log) {
+        showToast('记录不存在，请刷新后重试', 'error');
+        return;
+    }
+    document.getElementById('editExerciseId').value = log.id;
+    document.getElementById('editExerciseDate').value = log.date || today();
+    document.getElementById('editExerciseIntensity').value = log.intensity || 'medium';
+    document.getElementById('editExerciseName').value = log.exercise_name || '';
+    document.getElementById('editExerciseDuration').value = log.duration_min ?? 30;
+    openModal('editExerciseModal');
+}
+
+async function submitEditExerciseLog() {
+    const id = parseInt(document.getElementById('editExerciseId').value);
+    if (!id) return;
+    const name = document.getElementById('editExerciseName').value.trim();
+    if (!name) {
+        showToast('请输入运动名称', 'error');
+        return;
+    }
+    const data = {
+        exercise_name: name,
+        duration_min: parseFloat(document.getElementById('editExerciseDuration').value) || 30,
+        intensity: document.getElementById('editExerciseIntensity').value,
+        date: document.getElementById('editExerciseDate').value || today(),
+    };
+
+    const result = await apiPut(`/api/exercise-logs/${id}`, data);
+    if (!result) return;
+    if (result.success) {
+        showToast('运动记录已更新');
+        closeModal('editExerciseModal');
+        loadExerciseLogs();
+        loadDailySummary();
+    } else {
+        showToast(result.error || '更新失败', 'error');
     }
 }
 
@@ -1226,9 +1317,44 @@ async function submitPeriod() {
     if (result.success) {
         showToast('经期已记录');
         closeModal('periodModal');
+        loadPeriodLogs();
         loadDailyPlan();
+        loadProfile();
     } else {
-        showToast('记录失败', 'error');
+        showToast(result.error || '记录失败', 'error');
+    }
+}
+
+async function loadPeriodLogs() {
+    const data = await apiGet('/api/period');
+    if (!data || !data.success) return;
+    const logs = Array.isArray(data.data) ? data.data : [];
+    const box = document.getElementById('periodList');
+    if (!box) return;
+    if (logs.length === 0) {
+        box.innerHTML = '<div class="empty-state">暂无经期记录</div>';
+        return;
+    }
+    box.innerHTML = logs.map(l => `
+        <div class="period-item">
+            <div class="period-info">
+                <div class="period-name">📅 ${escapeHtml(l.start_date)}${l.end_date ? ' ~ ' + escapeHtml(l.end_date) : ''}</div>
+                <div class="period-meta">${l.flow_level ? '经量 ' + escapeHtml(l.flow_level) + ' 级' : ''}${l.notes ? ' · ' + escapeHtml(l.notes) : ''}</div>
+            </div>
+            <button class="log-delete" onclick="deletePeriodLog(${l.id})" title="删除">✕</button>
+        </div>
+    `).join('');
+}
+
+async function deletePeriodLog(id) {
+    if (!confirm('确定删除这条经期记录？')) return;
+    const result = await apiDelete(`/api/period/${id}`);
+    if (!result) return;
+    if (result.success) {
+        showToast('已删除');
+        loadPeriodLogs();
+    } else {
+        showToast(result.error || '删除失败', 'error');
     }
 }
 
@@ -1607,14 +1733,48 @@ const MAP_CONFIGS = {
     beijing: {
         center: [39.9042, 116.4074],
         zoom: 11,
-        tileUrl: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
     },
     china: {
         center: [35.0, 105.0],
         zoom: 4,
-        tileUrl: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
     },
 };
+
+// 高德瓦片底图（实时路网/卫星，无需 Key）
+const AMAP_TILE = {
+    vector: 'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}',
+    satellite: 'https://webst0{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}',
+};
+const AMAP_SUBDOMAINS = ['1', '2', '3', '4'];
+let mapLayerType = 'vector';
+let tileLayerObj = null;
+
+// 高德地标搜索
+let amapKey = '';
+let amapSecurityCode = '';
+let amapReady = false;
+let amapLoading = null;
+let amapPlaceSearch = null;
+let mapSearchTimer = null;
+let mapPois = [];
+
+function addTileLayer() {
+    if (tileLayerObj && leafletMap) {
+        leafletMap.removeLayer(tileLayerObj);
+    }
+    tileLayerObj = L.tileLayer(AMAP_TILE[mapLayerType] || AMAP_TILE.vector, {
+        subdomains: AMAP_SUBDOMAINS,
+        attribution: '© 高德地图',
+        maxZoom: 18,
+    }).addTo(leafletMap);
+}
+
+function toggleMapLayer() {
+    mapLayerType = mapLayerType === 'vector' ? 'satellite' : 'vector';
+    const btn = document.getElementById('mapLayerBtn');
+    if (btn) btn.textContent = mapLayerType === 'vector' ? '🗺️ 矢量' : '🛰️ 卫星';
+    addTileLayer();
+}
 
 function loadMapTab() {
     if (!leafletMap) {
@@ -1623,17 +1783,167 @@ function loadMapTab() {
         // 刷新地图尺寸（从其他 tab 切回来时）
         setTimeout(() => leafletMap.invalidateSize(), 100);
     }
+    loadAmapConfig();
     loadMarkers(currentMapType);
+}
+
+// ============================================================
+// 高德地图：Key 配置 + 地标搜索
+// ============================================================
+async function loadAmapConfig() {
+    const data = await apiGet('/api/amap-config');
+    if (!data || !data.success) return;
+    const cfg = data.data || {};
+    amapKey = cfg.key || '';
+    amapSecurityCode = cfg.security_code || '';
+    if (amapKey) {
+        await initAmapSdk();
+    } else {
+        const input = document.getElementById('mapSearchInput');
+        if (input) input.placeholder = '🔍 搜索地标（需先在右上角 ⚙️ 配置高德 Key）';
+    }
+}
+
+async function initAmapSdk() {
+    if (amapReady) return;
+    if (window.AMap) {
+        amapReady = true;
+        return;
+    }
+    if (amapLoading) return amapLoading;
+    if (!amapKey) return;
+
+    amapLoading = new Promise((resolve, reject) => {
+        if (amapSecurityCode) {
+            window._AMapSecurityConfig = { securityJsCode: amapSecurityCode };
+        }
+        const script = document.createElement('script');
+        script.src = 'https://webapi.amap.com/maps?v=2.0&key='
+            + encodeURIComponent(amapKey)
+            + '&plugin=AMap.PlaceSearch';
+        script.onload = () => {
+            amapPlaceSearch = new window.AMap.PlaceSearch({ pageSize: 8, pageIndex: 1 });
+            amapReady = true;
+            resolve();
+        };
+        script.onerror = () => reject(new Error('高德地图 SDK 加载失败'));
+        document.head.appendChild(script);
+    });
+
+    try {
+        await amapLoading;
+    } catch (err) {
+        console.error('高德地图 SDK 加载失败', err);
+        showToast('高德地图 SDK 加载失败，请检查网络或 Key', 'error');
+    } finally {
+        amapLoading = null;
+    }
+}
+
+function onMapSearchInput(keyword) {
+    clearTimeout(mapSearchTimer);
+    const box = document.getElementById('mapSearchResults');
+    if (!box) return;
+    if (!keyword || !keyword.trim()) {
+        box.classList.remove('active');
+        box.innerHTML = '';
+        return;
+    }
+    if (!amapReady && !amapKey) {
+        box.innerHTML = '<div class="map-search-item map-search-tip">⚠️ 未配置高德 Key，无法搜索（点右上角 ⚙️ 配置）</div>';
+        box.classList.add('active');
+        return;
+    }
+    mapSearchTimer = setTimeout(() => searchMapPlaces(keyword.trim()), 400);
+}
+
+async function searchMapPlaces(keyword) {
+    const box = document.getElementById('mapSearchResults');
+    if (!box) return;
+    if (!amapPlaceSearch) {
+        await initAmapSdk();
+    }
+    if (!amapPlaceSearch) {
+        box.innerHTML = '<div class="map-search-item map-search-tip">高德地图 SDK 未就绪，请稍后重试</div>';
+        box.classList.add('active');
+        return;
+    }
+    box.innerHTML = '<div class="map-search-item map-search-tip">搜索中…</div>';
+    box.classList.add('active');
+
+    amapPlaceSearch.setCity(currentMapType === 'beijing' ? '北京' : '中国');
+    amapPlaceSearch.search(keyword, (status, result) => {
+        const pois = (result && result.poiList && result.poiList.pois) || [];
+        mapPois = pois;
+        if (status === 'complete' && pois.length > 0) {
+            box.innerHTML = pois.map((p, i) => `
+                <div class="map-search-item" onclick="selectMapPoi(${i})">
+                    <div class="poi-name">${escapeHtml(p.name)}</div>
+                    <div class="poi-addr">${escapeHtml(p.address || '')}</div>
+                </div>
+            `).join('');
+        } else {
+            box.innerHTML = '<div class="map-search-item map-search-tip">未找到相关地点</div>';
+        }
+        box.classList.add('active');
+    });
+}
+
+function selectMapPoi(index) {
+    const p = mapPois[index];
+    if (!p || !p.location) return;
+    const lat = p.location.lat;
+    const lng = p.location.lng;
+    if (leafletMap) leafletMap.setView([lat, lng], 15);
+    document.getElementById('markerLat').value = lat.toFixed(6);
+    document.getElementById('markerLng').value = lng.toFixed(6);
+    mapClickLatLng = { lat, lng };
+    document.getElementById('mapSearchResults').classList.remove('active');
+    if (editingMarkerId) {
+        updateMarkerPosText();
+        return;
+    }
+    openAddMarkerModal(p.name || '');
+}
+
+function openAmapConfigModal() {
+    openModal('amapConfigModal');
+    const data = apiGet('/api/amap-config');
+    data.then(res => {
+        if (!res || !res.success) return;
+        const cfg = res.data || {};
+        const status = document.getElementById('amapStatus');
+        if (cfg.configured) {
+            status.className = 'vision-status configured';
+            status.textContent = '✅ 已配置高德 Key，地标搜索可用';
+        } else {
+            status.className = 'vision-status not-configured';
+            status.textContent = '⚠️ 未配置 Key 时，底图仍为高德实时路网，但无法使用地标搜索';
+        }
+        document.getElementById('amapKey').value = cfg.key || '';
+        document.getElementById('amapSecurityCode').value = cfg.security_code || '';
+    });
+}
+
+async function saveAmapConfig() {
+    const key = document.getElementById('amapKey').value.trim();
+    const securityCode = document.getElementById('amapSecurityCode').value.trim();
+    const result = await apiPut('/api/amap-config', { key, security_code: securityCode });
+    if (!result) return;
+    if (result.success) {
+        showToast('高德地图配置已保存');
+        closeModal('amapConfigModal');
+        await loadAmapConfig();
+    } else {
+        showToast(result.error || '保存失败', 'error');
+    }
 }
 
 function initLeafletMap() {
     const config = MAP_CONFIGS[currentMapType];
     leafletMap = L.map('leafMap').setView(config.center, config.zoom);
 
-    L.tileLayer(config.tileUrl, {
-        attribution: '© OpenStreetMap',
-        maxZoom: 18,
-    }).addTo(leafletMap);
+    addTileLayer();
 
     leafletMap.on('click', onMapClick);
 }
@@ -1673,10 +1983,7 @@ function switchMapType(type) {
         leafletMap.remove();
     }
     leafletMap = L.map('leafMap').setView(config.center, config.zoom);
-    L.tileLayer(config.tileUrl, {
-        attribution: '© OpenStreetMap',
-        maxZoom: 18,
-    }).addTo(leafletMap);
+    addTileLayer();
 
     leafletMap.on('click', onMapClick);
 
@@ -1745,11 +2052,11 @@ function renderMarkerList(markers) {
     `).join('');
 }
 
-function openAddMarkerModal() {
+function openAddMarkerModal(prefillName) {
     editingMarkerId = null;
     document.getElementById('markerModalTitle').textContent = '📍 添加标记';
     document.getElementById('markerSubmitBtn').textContent = '添加';
-    document.getElementById('markerName').value = '';
+    document.getElementById('markerName').value = prefillName || '';
     document.getElementById('markerNote').value = '';
     document.getElementById('markerVisitDate').value = today();
     document.getElementById('markerPosGroup').style.display = 'none';

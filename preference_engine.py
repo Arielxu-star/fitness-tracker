@@ -10,6 +10,33 @@ from database import query, query_one
 from data import PHASE_NUTRIENT_TAGS
 
 
+# ============================================================
+# 餐次特征
+# ============================================================
+# 早/午/晚餐的类别偏好（分越高越适合该餐次）
+MEAL_CATEGORY_AFFINITY = {
+    "breakfast": {"主食": 8, "奶制品": 10, "饮品": 8, "水果": 7, "坚果": 6, "豆制品": 4, "肉蛋": 4},
+    "lunch": {"主食": 8, "肉蛋": 10, "海鲜": 8, "蔬菜": 8, "豆制品": 6, "水果": 2},
+    "dinner": {"蔬菜": 10, "海鲜": 8, "豆制品": 8, "肉蛋": 5, "主食": 2, "水果": 3},
+    "snack": {"水果": 10, "奶制品": 8, "坚果": 8, "零食": 5, "饮品": 3},
+}
+
+# 每餐单份食物的建议热量区间（kcal），超出则降分
+MEAL_KCAL_RANGE = {
+    "breakfast": (80, 500),
+    "lunch": (100, 600),
+    "dinner": (80, 450),
+    "snack": (30, 300),
+}
+
+MEAL_NAMES = {
+    "breakfast": "早餐",
+    "lunch": "午餐",
+    "dinner": "晚餐",
+    "snack": "加餐",
+}
+
+
 def _parse_date(value):
     """容错解析 YYYY-MM-DD，失败返回 None"""
     if isinstance(value, datetime):
@@ -103,7 +130,7 @@ class PreferenceEngine:
     # ============================================================
     # 食物评分
     # ============================================================
-    def score_food(self, food, phase, recent_foods=None, meal_type=None):
+    def score_food(self, food, phase, recent_foods=None, meal_type=None, used_foods=None):
         """
         综合评分一个食物的推荐优先级
         分数越高越推荐
@@ -150,13 +177,20 @@ class PreferenceEngine:
         if tag_match >= 2:
             reasons.append("阶段匹配")
 
-        # 3. 热量适配（不要总是推荐过高热量的）
-        kcal = food.get("kcal", 0)
-        if meal_type == "snack" and kcal > 300:
-            score -= 10
-            reasons.append("加餐热量偏高")
-        elif meal_type == "breakfast" and kcal > 500:
-            score -= 5
+        # 3. 餐次适配：类别偏好 + 热量区间
+        kcal = food.get("kcal", 0) or 0
+        if meal_type:
+            cat_boost = MEAL_CATEGORY_AFFINITY.get(meal_type, {}).get(food.get("category"))
+            if cat_boost:
+                score += cat_boost
+                if cat_boost >= 8:
+                    reasons.append(MEAL_NAMES.get(meal_type, "") + "适宜")
+            low, high = MEAL_KCAL_RANGE.get(meal_type, (0, 99999))
+            if kcal > high:
+                score -= 8
+                reasons.append("该餐次热量偏高")
+            elif kcal < low:
+                score -= 3
 
         # 4. 反馈关键词惩罚
         # 如果用户曾反馈"饿"，优先推荐高蛋白高纤维
@@ -170,6 +204,11 @@ class PreferenceEngine:
         if recent_foods and name in recent_foods:
             score -= 8
 
+        # 5b. 同一日其它餐次已选过的，避免早/午/晚餐雷同
+        if used_foods and name in used_foods:
+            score -= 15
+            reasons.append("其它餐次已选")
+
         # 6. 烹饪复杂度惩罚（推荐更简单的食物）
         # 通过 category 粗估
         simple_cats = ["水果", "奶制品", "豆制品", "饮品"]
@@ -178,11 +217,11 @@ class PreferenceEngine:
 
         return round(score, 1), reasons
 
-    def rank_foods(self, foods, phase, meal_type=None, recent_foods=None, top_n=None):
+    def rank_foods(self, foods, phase, meal_type=None, recent_foods=None, used_foods=None, top_n=None):
         """对食物列表评分排序"""
         scored = []
         for food in foods:
-            score, reasons = self.score_food(food, phase, recent_foods, meal_type)
+            score, reasons = self.score_food(food, phase, recent_foods, meal_type, used_foods)
             scored.append({**food, "_score": score, "_reasons": reasons})
 
         scored.sort(key=lambda x: x["_score"], reverse=True)

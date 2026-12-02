@@ -168,6 +168,37 @@ check("删除自己的记录", r.status_code == 200 and body(r).get("success"), 
 r = delete("/api/food-logs/999999")
 check("删除不存在 403", r.status_code == 403, f"{r.status_code}")
 
+# 编辑饮食记录
+r = post("/api/food-logs", {"food_name": "米饭", "amount": 200, "meal_type": "lunch"})
+edit_food_id = body(r).get("data", {}).get("id")
+check("准备可编辑记录", edit_food_id is not None, f"{edit_food_id}")
+
+r = put(f"/api/food-logs/{edit_food_id}", {"amount": 300, "meal_type": "dinner", "notes": "改了"})
+check("编辑饮食记录 200", r.status_code == 200 and body(r).get("success"), f"{r.status_code} {body(r)}")
+
+foods = body(get("/api/food-logs")).get("data") or []
+edited = next((f for f in foods if f.get("id") == edit_food_id), None)
+check("编辑后数量生效", edited and abs(edited.get("amount") - 300) < 1e-6, f"{edited}")
+check("编辑后餐次生效", edited and edited.get("meal_type") == "dinner", f"{edited}")
+check("编辑后备注生效", edited and edited.get("notes") == "改了", f"{edited}")
+check("编辑后热量重算", edited and edited.get("kcal") == 348, f"{edited}")
+check("编辑后 updated_at 存在", edited and edited.get("updated_at"), f"{edited}")
+
+r = put(f"/api/food-logs/{edit_food_id}", {"amount": 0})
+check("编辑数量 0 400", r.status_code == 400, f"{r.status_code}")
+
+r = put(f"/api/food-logs/{edit_food_id}", {"date": "bad"})
+check("编辑非法日期 400", r.status_code == 400, f"{r.status_code}")
+
+r = put(f"/api/food-logs/{edit_food_id}", {"meal_type": "midnight"})
+check("编辑非法餐次 400", r.status_code == 400, f"{r.status_code}")
+
+r = put("/api/food-logs/999999", {"amount": 100})
+check("编辑不存在 403", r.status_code == 403, f"{r.status_code}")
+
+r = put(f"/api/food-logs/{edit_food_id}", {"amount": 100}, c=anon)
+check("未登录编辑 401", r.status_code == 401, f"{r.status_code}")
+
 print("== 4. 运动记录 ==")
 r = post("/api/exercise-logs", {"exercise_name": "跑步", "duration_min": 30})
 check("添加运动成功", r.status_code == 200 and body(r).get("success"), f"{r.status_code} {body(r)}")
@@ -186,6 +217,33 @@ check("非法日期 400", r.status_code == 400, f"{r.status_code}")
 
 r = post("/api/exercise-logs", {"exercise_name": "未知运动", "met": 0})
 check("MET 非法回退", r.status_code == 200, f"{r.status_code} {body(r)}")
+
+# 编辑运动记录
+r = post("/api/exercise-logs", {"exercise_name": "跑步", "duration_min": 30})
+edit_ex_id = body(r).get("data", {}).get("id")
+check("准备可编辑运动", edit_ex_id is not None, f"{edit_ex_id}")
+
+r = put(f"/api/exercise-logs/{edit_ex_id}", {"duration_min": 60, "intensity": "high"})
+check("编辑运动记录 200", r.status_code == 200 and body(r).get("success"), f"{r.status_code} {body(r)}")
+
+exs = body(get("/api/exercise-logs")).get("data") or []
+edited_ex = next((e for e in exs if e.get("id") == edit_ex_id), None)
+check("编辑后时长生效", edited_ex and abs(edited_ex.get("duration_min") - 60) < 1e-6, f"{edited_ex}")
+check("编辑后强度生效", edited_ex and edited_ex.get("intensity") == "high", f"{edited_ex}")
+check("编辑后消耗重算", edited_ex and edited_ex.get("calories_burned") > 0, f"{edited_ex}")
+check("运动编辑后 updated_at 存在", edited_ex and edited_ex.get("updated_at"), f"{edited_ex}")
+
+r = put(f"/api/exercise-logs/{edit_ex_id}", {"duration_min": 0})
+check("编辑时长 0 400", r.status_code == 400, f"{r.status_code}")
+
+r = put(f"/api/exercise-logs/{edit_ex_id}", {"intensity": "ultra"})
+check("编辑非法强度 400", r.status_code == 400, f"{r.status_code}")
+
+r = put("/api/exercise-logs/999999", {"duration_min": 10})
+check("编辑不存在运动 403", r.status_code == 403, f"{r.status_code}")
+
+r = put(f"/api/exercise-logs/{edit_ex_id}", {"duration_min": 10}, c=anon)
+check("未登录编辑运动 401", r.status_code == 401, f"{r.status_code}")
 
 print("== 5. 身体数据 ==")
 r = post("/api/body-logs", {})
@@ -244,6 +302,21 @@ check("经期记录 200", r.status_code == 200, f"{r.status_code} {body(r)}")
 
 d = body(get("/api/profile")).get("data") or {}
 check("last_period_start 同步", d.get("last_period_start") == "2026-03-01", f"{d.get('last_period_start')}")
+
+# 经期记录列表 / 删除
+r = get("/api/period")
+periods = body(r).get("data") or []
+check("查询经期记录 200", r.status_code == 200 and len(periods) == 1, f"{r.status_code} {periods}")
+check("经期记录内容正确", periods and periods[0].get("start_date") == "2026-03-01", f"{periods}")
+check("经期记录含结束日期", periods and periods[0].get("end_date") == "2026-03-05", f"{periods}")
+
+period_id = periods[0].get("id") if periods else None
+r = delete(f"/api/period/{period_id}")
+check("删除经期记录 200", r.status_code == 200 and body(r).get("success"), f"{r.status_code} {body(r)}")
+r = get("/api/period")
+check("删除后经期列表为空", len(body(r).get("data") or []) == 0, f"{body(r)}")
+r = delete("/api/period/999999")
+check("删除不存在经期 403", r.status_code == 403, f"{r.status_code}")
 
 print("== 9. 地图足迹 ==")
 r = post("/api/map-markers", {"map_type": "beijing", "lat": 39.9, "lng": 116.4, "name": "故宫", "visit_date": "2026-05-01", "emoji": "❤️"})
@@ -375,6 +448,44 @@ check("404 处理", r.status_code == 404, f"{r.status_code}")
 print("== 14. 上传 ==")
 r = post("/api/upload", {})
 check("无文件 400", r.status_code == 400, f"{r.status_code}")
+
+print("== 15. 高德地图配置 ==")
+r = get("/api/amap-config")
+check("查询配置 200", r.status_code == 200 and "data" in body(r), f"{r.status_code} {body(r)}")
+check("默认未配置", body(r).get("data", {}).get("configured") is False, f"{body(r)}")
+
+r = put("/api/amap-config", {"key": "test-key-123", "security_code": "sec-1"})
+check("保存配置 200", r.status_code == 200 and body(r).get("success"), f"{r.status_code} {body(r)}")
+
+r = get("/api/amap-config")
+d = body(r).get("data") or {}
+check("已配置", d.get("configured") is True, f"{d}")
+check("Key 回显", d.get("key") == "test-key-123", f"{d.get('key')}")
+check("安全密钥回显", d.get("security_code") == "sec-1", f"{d.get('security_code')}")
+
+r = put("/api/amap-config", {"key": ""})
+check("清空 Key 200", r.status_code == 200, f"{r.status_code} {body(r)}")
+r = get("/api/amap-config")
+check("清空后未配置", body(r).get("data", {}).get("configured") is False, f"{body(r)}")
+
+r = put("/api/amap-config", {"key": "x"}, c=anon)
+check("未登录保存 401", r.status_code == 401, f"{r.status_code}")
+
+print("== 16. 推荐餐次差异 ==")
+import recommender as _rec
+from datetime import date as _date
+_profile = {"weight_kg": 52, "height_cm": 163, "age": 28, "gender": "female",
+            "activity_level": 1.4, "cycle_length": 28, "period_length": 5,
+            "last_period_start": _date.today().isoformat()}
+_plan = _rec.recommend_diet(_date.today(), _profile,
+                            {"phase": "menstrual", "cycle_day": 1}, user_id=1)
+_meal_sets = [set(f["name"] for f in _plan["meals"].get(k, []))
+              for k in ("breakfast", "lunch", "dinner")]
+check("早/午/晚餐均非空", all(len(s) >= 2 for s in _meal_sets), f"{_meal_sets}")
+_no_overlap = (not (_meal_sets[0] & _meal_sets[1])
+               and not (_meal_sets[1] & _meal_sets[2])
+               and not (_meal_sets[0] & _meal_sets[2]))
+check("早/午/晚餐互不重复", _no_overlap, f"{_meal_sets}")
 
 print()
 print(f"通过 {len(_PASSED)} 项，失败 {len(_FAILED)} 项")
